@@ -367,6 +367,11 @@ public class BlackLabQueryExecutor implements QueryExecutor {
         return new HitPropertyMultiple(lemmaCapture, xposCapture);
     }
 
+    /** The open BlackLab index, for components that read it directly (terminology extraction). */
+    public BlackLabIndex index() {
+        return blackLabIndex;
+    }
+
     @Override
     public String getExecutorType() {
         return "blacklab";

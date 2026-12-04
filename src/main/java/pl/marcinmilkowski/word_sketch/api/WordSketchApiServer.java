@@ -7,6 +7,7 @@ import pl.marcinmilkowski.word_sketch.model.RelationType;
 import pl.marcinmilkowski.word_sketch.config.RelationUtils;
 import pl.marcinmilkowski.word_sketch.query.QueryExecutor;
 import pl.marcinmilkowski.word_sketch.exploration.spi.ExplorationService;
+import pl.marcinmilkowski.word_sketch.terminology.TermExtractor;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -39,6 +40,7 @@ import java.util.Objects;
  * - GET  /api/concordance/examples          - Concordance examples for a word pair
  * - POST /api/visual/radial                 - Radial plot (POST-only)
  * - POST /api/bcql                          - Arbitrary BCQL query
+ * - GET  /api/terms                         - Term candidates (only after {@link #enableTerms})
  */
 public class WordSketchApiServer {
 
@@ -49,6 +51,7 @@ public class WordSketchApiServer {
     private final ConcordanceHandlers concordanceHandlers;
     private final CorpusQueryHandlers corpusQueryHandlers;
     private final VisualizationHandlers visualizationHandlers;
+    private TermHandlers termHandlers;
     // com.sun.net.httpserver is the public API of the named module jdk.httpserver (stable since
     // Java 6, fully supported in Java 21). Deliberate choice: zero external runtime deps for
     // this loopback-only, single-process deployment. No migration to Undertow/Jetty planned
@@ -70,6 +73,11 @@ public class WordSketchApiServer {
         RelationUtils.validateAliases(grammarConfig);
         // NOTE: Port binding is deferred to start() so that construction and network binding are separated.
         // This lets callers construct the server and attach post-construction configuration before binding.
+    }
+
+    /** Serves {@code /api/terms} from {@code extractor}; call before {@link #start()}. */
+    public void enableTerms(TermExtractor extractor) {
+        this.termHandlers = new TermHandlers(extractor);
     }
 
     private void registerRoutes() {
@@ -105,6 +113,11 @@ public class WordSketchApiServer {
 
         registerPostHandler(server, "/api/visual/radial",
             HttpApiUtils.wrapWithErrorHandling(visualizationHandlers::handleVisualRadial, "Radial plot"));
+
+        if (termHandlers != null) {
+            registerGetHandler(server, "/api/terms",
+                HttpApiUtils.wrapWithErrorHandling(termHandlers::handleTerms, "Term extraction"));
+        }
 
         // POST with JSON body to avoid URL encoding issues
         registerPostHandler(server, "/api/bcql",

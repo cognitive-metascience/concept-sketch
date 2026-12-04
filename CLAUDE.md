@@ -58,6 +58,7 @@ See `src/main/java/pl/marcinmilkowski/word_sketch/Main.java`:
 ```bash
 java -jar concept-sketch.jar blacklab-index --input corpus.conllu --output data/index/
 java -jar concept-sketch.jar blacklab-query --index data/index/ --lemma house
+java -jar concept-sketch.jar terms --index data/index/ --out terms.tsv
 java -jar concept-sketch.jar server --index data/index/ --port 8080
 ```
 
@@ -97,6 +98,7 @@ a pattern is parsed (`CollocateQueryHelper.parse`); text inside quoted strings i
 | `GET /api/concordance/examples` | Concordance examples for a word pair |
 | `POST /api/visual/radial` | Render radial plot (SVG) |
 | `POST /api/bcql` | Execute arbitrary BCQL query |
+| `GET /api/terms` | Ranked term candidates (frames, C-value, dispersion, examples) |
 
 ### Multi-Seed Endpoint
 
@@ -189,6 +191,17 @@ src/main/java/pl/marcinmilkowski/word_sketch/
 ---
 
 ## Key Implementation Details
+
+### Terminology extraction (`terminology/`)
+
+`TermExtractor` runs the BCQL frames of `grammars/term_frames.json` (label `2:` = head noun; the `1:`/`2:`
+labels are renamed to the BlackLab captures `head`/`coll` as for all grammars), reads the sentence around each
+head from the forward index (`word`, `lemma`, `pos`, `deprel`, `head`, `wordnum`), and `TermSpanBuilder` rebuilds the
+noun phrase. `CValueScorer` computes nested C-value (each occurrence counts for all word-suffixes), strata by length
+(1, 2, 3+) and reciprocal-rank fusion; `DispersionScorer` is the rate-normalised entropy over groups from
+`ArticleMetadata` (`articles.tsv`, joined by the stored `fromInputFile`). Sentences are limited to the sections
+in `TermRequest` (`<s section=...>`); back matter is excluded by default. Served at `GET /api/terms` and by the
+`terms` CLI command.
 
 ### Grammatical Relations
 

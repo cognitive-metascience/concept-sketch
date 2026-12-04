@@ -442,6 +442,31 @@ Get actual example sentences from the corpus containing both words (lemmas). Thi
 
 ---
 
+## Terminology extraction
+
+Term candidates are found with six dependency frames (`grammars/term_frames.json`): a noun introduced by
+"as" after a verb of framing or use (`as`), a noun in apposition (`appos`), a noun possessed by a proper
+name (`poss`), a noun with a named agent (`by`), a subject noun with a demonstrative (`this`) and a noun
+contrasted by "rather than" (`than`). In each frame label `2:` marks the head noun. The noun phrase
+to the left of the head is rebuilt from the parse (compound and amod modifiers, contiguous, as surface forms;
+head as lemma) and generic heads from `stopHeads` (study, result, data ...) are dropped.
+
+Candidates are ranked by nested C-value: every occurrence also counts for each word-suffix of its term, and
+C(a) = (1 + ln |a|) * max(f(a) - mean f(b), 0) over the longer candidates b that end in a. Candidates in fewer
+than `minDocs` documents are dropped. Three length strata (1, 2, 3+ words) are ranked separately and fused by
+reciprocal rank (k = 60). Dispersion is the entropy of the per-group frequency rates (counts divided by group
+token totals) over ln K, from `articles.tsv` (default group: `specialty`); 1 means evenly spread, 0 means
+confined to one group. By default back matter (acknowledgements, funding, notes) is not searched.
+
+```bash
+java -jar concept-sketch.jar terms --index data/articles-index/ --frames as,this --min-docs 3 --top 500 --out terms.tsv
+curl 'http://localhost:8080/api/terms?frames=as,poss&stratum=2&minDocs=3&top=200&group=specialty&includeBackmatter=false'
+```
+
+The TSV has the columns term, length, frequency, documents, cValue, dispersion, frames and example1; the REST
+response is `{"status":"ok","hits":..,"millis":..,"terms":[{term,length,frequency,documents,cValue,dispersion,frames,groups,examples}]}`.
+The metadata table is `<index>/articles.tsv` unless `--articles` is given (CLI and server).
+
 ## Web Interface (Semantic Field Explorer)
 
 The `webapp/` directory contains an interactive web interface built with D3.js.

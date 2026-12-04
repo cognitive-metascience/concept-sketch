@@ -1,5 +1,7 @@
 package pl.marcinmilkowski.word_sketch;
 
+import nl.inl.blacklab.search.BlackLab;
+import nl.inl.blacklab.search.BlackLabIndex;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pl.marcinmilkowski.word_sketch.api.WordSketchApiServer;
@@ -12,14 +14,26 @@ import pl.marcinmilkowski.word_sketch.indexer.blacklab.BlackLabConllUIndexer;
 import pl.marcinmilkowski.word_sketch.indexer.blacklab.ConlluConverter;
 import pl.marcinmilkowski.word_sketch.query.BlackLabQueryExecutor;
 import pl.marcinmilkowski.word_sketch.query.QueryExecutor;
+import pl.marcinmilkowski.word_sketch.terminology.ArticleMetadata;
+import pl.marcinmilkowski.word_sketch.terminology.TermCandidate;
+import pl.marcinmilkowski.word_sketch.terminology.TermExtractor;
+import pl.marcinmilkowski.word_sketch.terminology.TermFrameConfig;
+import pl.marcinmilkowski.word_sketch.terminology.TermRequest;
+import pl.marcinmilkowski.word_sketch.terminology.TermResult;
 
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -31,7 +45,8 @@ import java.util.concurrent.atomic.AtomicReference;
  *   build-articles --conllu tagged.conllu --xml-dir jats/ --output articles/
  *   blacklab-index --input corpus.conllu --output data/index/
  *   blacklab-query --index data/index/ --lemma theory --deprel amod
- *   server --index data/index/ --port 8080
+ *   terms --index data/index/ --out terms.tsv
+ *   server --index data/index/ --port 8080 [--articles articles.tsv]
  */
 public class Main {
 
@@ -55,6 +70,9 @@ public class Main {
                     break;
                 case "blacklab-query":
                     handleBlackLabQueryCommand(args);
+                    break;
+                case "terms":
+                    handleTermsCommand(args);
                     break;
                 case "server":
                     handleBlackLabServerCommand(args);
@@ -96,8 +114,19 @@ public class Main {
                     --min-logdice <n>  Minimum logDice score (default: 0)
                     --limit <n>      Max results (default: 20)
 
-              server --index <dir> [--port <port>]
-                  Start REST API server
+              terms --index <dir> --out <terms.tsv> [--articles <articles.tsv>] [--frames as,this]
+                  Extract and rank term candidates (frames, nested C-value, dispersion)
+                  Options:
+                    --articles <file>      Article metadata (default: <index>/articles.tsv if present)
+                    --frames <names>       Comma-separated frame names (default: all)
+                    --min-docs <n>         Minimum documents per candidate (default: 3)
+                    --top <n>              Candidates to write (default: 500)
+                    --stratum <1|2|3>      One length stratum only (default: fused list)
+                    --group <column>       Metadata column for dispersion (default: specialty)
+                    --include-backmatter   Also search acknowledgements, funding and notes
+
+              server --index <dir> [--port <port>] [--articles <articles.tsv>]
+                  Start REST API server (also serves /api/terms)
 
             Examples:
               # Tag corpus with Stanza (Python required)
@@ -243,6 +272,56 @@ public class Main {
         }
     }
 
+    private static void handleTermsCommand(String[] args) throws IOException {
+        boolean includeBackmatter = Arrays.asList(args).contains("--include-backmatter");
+        String[] valued = Arrays.stream(args).filter(a -> !a.equals("--include-backmatter")).toArray(String[]::new);
+        Map<String, String> params = parseCommandArguments(valued, "terms");
+        String indexPath = getParam(params, "--index", "-i");
+        String out = getParam(params, "--out", "-o");
+        if (indexPath == null || out == null) {
+            System.err.println("Error: --index and --out are required");
+            return;
+        }
+        TermRequest request = TermRequest.defaults()
+                .withMinDocs(parseIntParam(params, "--min-docs", 3))
+                .withTop(parseIntParam(params, "--top", 500))
+                .withGroupField(getParam(params, "--group") != null ? getParam(params, "--group") : "specialty");
+        if (getParam(params, "--stratum") != null) request = request.withStratum(parseIntParam(params, "--stratum", 0));
+        if (getParam(params, "--frames") != null) request = request.withFrames(Set.of(getParam(params, "--frames").split(",")));
+        if (includeBackmatter) request = request.withSections(Set.of());
+
+        BlackLabIndex index = BlackLab.open(new File(indexPath));
+        try {
+            TermResult result = termExtractor(index, indexPath, getParam(params, "--articles")).extract(request);
+            Files.writeString(Paths.get(out), termsTsv(result.candidates()));
+            System.out.printf("%d candidates from %d frame hits in %d ms -> %s%n",
+                    result.candidates().size(), result.hits(), result.millis(), out);
+        } finally {
+            index.close();
+        }
+    }
+
+    /** Extractor over {@code index}; metadata comes from {@code articles}, else from {@code <index>/articles.tsv} if present. */
+    private static TermExtractor termExtractor(BlackLabIndex index, String indexPath, String articles) throws IOException {
+        Path tsv = articles != null ? Paths.get(articles) : Paths.get(indexPath, "articles.tsv");
+        ArticleMetadata metadata = articles != null || Files.exists(tsv) ? ArticleMetadata.load(tsv, index) : null;
+        return new TermExtractor(index, TermFrameConfig.loadDefault().frames(), metadata);
+    }
+
+    private static String termsTsv(List<TermCandidate> candidates) {
+        List<String> lines = new ArrayList<>(List.of("term\tlength\tfrequency\tdocuments\tcValue\tdispersion\tframes\texample1"));
+        for (TermCandidate c : candidates) {
+            String frames = c.frameCounts().entrySet().stream()
+                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                    .map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.joining(";"));
+            String example = c.examples().isEmpty() ? "" : c.examples().get(0).text().replaceAll("\\s+", " ");
+            lines.add(String.join("\t", c.term(), String.valueOf(c.length()), String.valueOf(c.frequency()),
+                    String.valueOf(c.documents()), String.format(java.util.Locale.ROOT, "%.4f", c.cValue()),
+                    String.format(java.util.Locale.ROOT, "%.4f", c.dispersion()), frames, example));
+        }
+        return String.join("\n", lines) + "\n";
+    }
+
     private static void handleBlackLabServerCommand(String[] args) throws IOException {
         Map<String, String> params = parseCommandArguments(args, "server");
         String indexPath = getParam(params, "--index", "-i");
@@ -267,7 +346,7 @@ public class Main {
         logger.info("Index: {}", indexPath);
         logger.info("Port: {}", port);
 
-        QueryExecutor executor = new BlackLabQueryExecutor(indexPath);
+        BlackLabQueryExecutor executor = new BlackLabQueryExecutor(indexPath);
 
         // Load grammar configuration (required).
         // Override the config path via system property: -Dgrammar.config=path/to/relations.json
@@ -304,6 +383,7 @@ public class Main {
 
         WordSketchApiServer server = new WordSketchApiServer(executor, new SemanticFieldExplorer(executor, grammarConfig), port, grammarConfig);
         serverHolder.set(server);
+        server.enableTerms(termExtractor(executor.index(), indexPath, getParam(params, "--articles")));
 
         server.start();
 
