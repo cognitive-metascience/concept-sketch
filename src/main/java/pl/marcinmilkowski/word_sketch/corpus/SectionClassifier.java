@@ -30,10 +30,10 @@ public final class SectionClassifier {
             Map.entry(ABSTRACT, words("abstract")),
             Map.entry(BACKMATTER, BACK_MATTER),
             Map.entry("methods", words("methods?", "methodology", "materials", "participants", "procedures?",
-                    "apparatus", "stimuli", "measures", "design", "data analysis", "statistical analysis",
+                    "apparatus", "stimuli", "measures", "design", "data analys[ie]s", "statistical analys[ie]s", "analys[ie]s",
                     "data collection", "sample", "subjects")),
             Map.entry("results", words("results?", "findings")),
-            Map.entry("discussion", words("discussion")),
+            Map.entry("discussion", words("discussion", "limitations", "strengths")),
             Map.entry("conclusion", words("conclusions?", "concluding remarks", "summary", "outlook",
                     "future directions")),
             Map.entry("intro", words("introduction", "background")));
@@ -79,7 +79,15 @@ public final class SectionClassifier {
         return s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}]+", " ").strip();
     }
 
+    /** Words that may precede the section keyword: "General Discussion", "Study 2: Method". */
+    private static final String QUALIFIERS =
+            "(?:(?:general|main|overall|preliminary|final|brief|pilot|study|studies|experiment|experiments)\\s+)*";
+
+    /**
+     * The heading must begin with one of the keywords, after optional qualifiers; a keyword
+     * inside a topical heading ("Controversial Findings", "... unimodal stimuli ...") does not count.
+     */
     private static Pattern words(String... alternatives) {
-        return Pattern.compile("\\b(" + String.join("|", alternatives) + ")\\b");
+        return Pattern.compile("^" + QUALIFIERS + "(" + String.join("|", alternatives) + ")\\b");
     }
 }

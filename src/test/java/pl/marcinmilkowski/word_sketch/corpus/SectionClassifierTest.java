@@ -18,6 +18,7 @@ class SectionClassifierTest {
     }
 
     @ParameterizedTest(name = "{0} -> {1}")
+    @DisplayName("a section keyword counts only at the start of a heading, after qualifiers such as General or Study 2")
     @CsvSource(delimiter = ';', value = {
             "Introduction ; intro",
             "Introduction > The Drift Model ; intro",
@@ -36,6 +37,16 @@ class SectionClassifierTest {
             "Author Contributions ; backmatter",
             "Data Availability Statement ; backmatter",
             "Funding ; backmatter",
+            "Results of Experiment 1 ; results",
+            "Study 2: Method ; methods",
+            "Experiment 2 Results ; results",
+            "Statistical Analyses ; methods",
+            "Limitations and Future Directions ; discussion",
+            "Strengths and Limitations ; discussion",
+            "Emotion perception: from labeling unimodal stimuli to evaluating facial expressions ; body",
+            "Controversial Findings ; body",
+            "The Design of Everyday Things ; body",
+            "Introduction > Sampling Bias in the Literature ; intro",
     })
     void classifiesByInnermostKnownTitle(String titles, String expected) {
         assertEquals(expected, SectionClassifier.classify(path(titles), ""));
