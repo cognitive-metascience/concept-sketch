@@ -39,7 +39,8 @@ import org.jspecify.annotations.Nullable;
  * <p><strong>Interface delegation:</strong> this class satisfies the {@link QueryExecutor}
  * contract by delegating the heavier collocate-query mechanics to
  * {@link CollocateQueryHelper}.  The pass-through methods ({@link #executeBcqlQuery},
- * {@link #getTotalFrequency}) are thin wrappers that forward directly to the helper, keeping
+ * {@link #executeBcqlPage}, {@link #getTotalFrequency}) are thin wrappers that forward
+ * directly to the helper, keeping
  * {@code BlackLabQueryExecutor} focused on index lifecycle and query dispatch rather than
  * low-level result assembly.</p>
  */
@@ -110,6 +111,7 @@ public class BlackLabQueryExecutor implements QueryExecutor {
                     collocateSearch = collocateQueryHelper.executeCollocateSearch(lemma, captureGroupedBcql, groupBy, false);
                     effectiveGroupBy = groupBy;
                 } catch (IllegalArgumentException e) {
+                    rethrowUnlessHitTextFallbackApplies(e, captureGroupedBcql);
                     logger.debug("Lemma capture grouping unavailable for pattern '{}', falling back: {}",
                             captureGroupedBcql, e.getMessage());
                     collocateSearch = executeStoredHitTextCollocateSearch(lemma, bcql);
@@ -147,18 +149,15 @@ public class BlackLabQueryExecutor implements QueryExecutor {
     }
 
     /**
-     * Execute a dependency relation query, optionally with a head POS constraint.
-     *
-     * <p>If {@code headPosConstraint} is null, matches any POS using plain lemma syntax.
-     * Otherwise, restricts the head token to the given POS regex.</p>
+     * Execute a dependency relation query: collocates of {@code lemma} (any POS) along the
+     * {@code deprel} arc.
      */
     @Override
     public List<WordSketchResult> executeDependencyPattern(
             String lemma,
             String deprel,
             double minLogDice,
-            int maxResults,
-            @Nullable String headPosConstraint) throws IOException {
+            int maxResults) throws IOException {
 
         Objects.requireNonNull(deprel, "deprel must not be null");
         if (lemma == null || lemma.isEmpty()) {
@@ -166,11 +165,8 @@ public class BlackLabQueryExecutor implements QueryExecutor {
                 "executeDependencyPattern: lemma must not be null or empty");
         }
 
-        String head = headPosConstraint != null
-            ? String.format("[lemma=\"%s\" & xpos=\"%s\"]",
-                            CqlUtils.escapeForRegex(lemma.toLowerCase()), headPosConstraint)
-            : String.format("[lemma=\"%s\"]", CqlUtils.escapeForRegex(lemma.toLowerCase()));
-        return executeSurfaceCollocations("1:" + head + " -" + deprel + "-> 2:[]", minLogDice, maxResults);
+        return executeSurfaceCollocations(lemma,
+                "1:" + lemmaToken(lemma) + " -" + deprel + "-> 2:[]", minLogDice, maxResults);
     }
 
     /** Holds the frequency and POS maps produced by {@link #collectFrequenciesAndPosFromGroups}. */
@@ -205,7 +201,7 @@ public class BlackLabQueryExecutor implements QueryExecutor {
      */
     private CollocateHitStats collectFrequenciesAndPosFromPropertyGroups(HitGroups groups) {
         Map<String, Long> freqMap = new LinkedHashMap<>();
-        Map<String, String> lemmaPosMap = new HashMap<>();
+        Map<String, Map<String, Long>> posCounts = new HashMap<>();
         for (HitGroup group : groups) {
             ParsedGroupIdentity parsed = parseGroupedCollocateIdentity(group.identity());
             String lemma = parsed.lemma();
@@ -214,10 +210,20 @@ public class BlackLabQueryExecutor implements QueryExecutor {
             freqMap.merge(key, group.size(), Long::sum);
             String pos = parsed.pos();
             if (pos != null && !pos.isBlank()) {
-                lemmaPosMap.put(key, pos);
+                posCounts.computeIfAbsent(key, k -> new HashMap<>()).merge(pos, group.size(), Long::sum);
             }
         }
+        Map<String, String> lemmaPosMap = new HashMap<>();
+        posCounts.forEach((lemma, counts) -> lemmaPosMap.put(lemma, dominantPos(counts)));
         return new CollocateHitStats(freqMap, lemmaPosMap);
+    }
+
+    /** The xpos with the highest group count; ties go to the alphabetically first tag. */
+    static String dominantPos(Map<String, Long> posCounts) {
+        return posCounts.entrySet().stream()
+                .max(Map.Entry.<String, Long>comparingByValue()
+                        .thenComparing(Map.Entry.<String, Long>comparingByKey().reversed()))
+                .orElseThrow().getKey();
     }
 
     static ParsedGroupIdentity parseGroupedCollocateIdentity(PropertyValue identity) {
@@ -272,9 +278,16 @@ public class BlackLabQueryExecutor implements QueryExecutor {
                 "the pattern must contain a labeled head token with a lemma attribute, " +
                 "e.g. 1:[lemma=\"word\"] (got: " + bcqlPattern + ")");
         }
+        return executeSurfaceCollocations(lemma, bcqlPattern, minLogDice, maxResults);
+    }
 
+    /** Shared collocation path; {@code lemma} is the real headword, not re-read from the pattern. */
+    private List<WordSketchResult> executeSurfaceCollocations(
+            String lemma, String bcqlPattern, double minLogDice, int maxResults) throws IOException {
+
+        boolean hasCollocate = BcqlLabels.hasCollocate(bcqlPattern);
         int collocateLabelIndex = CqlUtils.findLabelTokenIndex(bcqlPattern, 2);
-        HitProperty groupBy = collocateLabelIndex >= 0 ? createSurfaceCollocateGroupProperty() : null;
+        HitProperty groupBy = hasCollocate ? createSurfaceCollocateGroupProperty() : null;
 
         CollocateQueryHelper.CollocateSearch collocateSearch;
         HitProperty effectiveGroupBy = groupBy;
@@ -282,6 +295,7 @@ public class BlackLabQueryExecutor implements QueryExecutor {
             try {
                 collocateSearch = collocateQueryHelper.executeCollocateSearch(lemma, bcqlPattern, groupBy, false);
             } catch (IllegalArgumentException e) {
+                rethrowUnlessHitTextFallbackApplies(e, bcqlPattern);
                 // Capture group not registered for this pattern (e.g. a POS tag absent from the
                 // index vocabulary yields an empty query without match infos). Fall back to
                 // full-hit-text grouping with identity-based collocate extraction.
@@ -302,6 +316,27 @@ public class BlackLabQueryExecutor implements QueryExecutor {
                         identity -> extractCollocateFromIdentity(identity, collocateLabelIndex));
 
         return collocateQueryHelper.buildAndRankCollocates(stats.freqMap(), headwordFreq, minLogDice, maxResults, stats.lemmaPosMap());
+    }
+
+    private static final java.util.regex.Pattern QUOTED_STRING =
+            java.util.regex.Pattern.compile("\"(?:[^\"\\\\]|\\\\.)*\"");
+    /** A relation arc {@code -rel->} (including the unnamed {@code -->}, as in root {@code ^-->}). */
+    private static final java.util.regex.Pattern ARC = java.util.regex.Pattern.compile("-[^\\s>]*->");
+
+    /** True iff the pattern contains a relation arc outside quoted strings. */
+    static boolean containsArc(String bcql) {
+        return ARC.matcher(QUOTED_STRING.matcher(bcql).replaceAll("\"\"")).find();
+    }
+
+    /**
+     * The hit-text fallback reads the collocate by token position inside the hit, which is
+     * impossible for relation hits (they span only the arc source), and cannot help when the
+     * pattern itself is invalid. In both cases the original exception is rethrown.
+     */
+    static void rethrowUnlessHitTextFallbackApplies(IllegalArgumentException e, String bcql) {
+        if (e instanceof BcqlSyntaxException || containsArc(bcql)) {
+            throw e;
+        }
     }
 
     @Nullable
@@ -358,7 +393,7 @@ public class BlackLabQueryExecutor implements QueryExecutor {
             throw new IllegalArgumentException("cqlPattern must not be null");
         }
         if (cqlPattern.startsWith("[")) {
-            return String.format("\"%s\" %s", CqlUtils.escapeForRegex(lemma.toLowerCase()), cqlPattern);
+            return String.format("\"%s\" %s", CqlUtils.quoteRegexLiteral(lemma.toLowerCase()), cqlPattern);
         } else {
             throw new IllegalArgumentException("Unrecognized CQL pattern format: " + cqlPattern);
         }
@@ -374,8 +409,12 @@ public class BlackLabQueryExecutor implements QueryExecutor {
         if (tokens.size() != 1 || !trimmedPattern.equals(tokens.get(0))) {
             return null;
         }
-        return String.format("1:[lemma=\"%s\"] 2:%s",
-                CqlUtils.escapeForRegex(lemma.toLowerCase()), tokens.get(0));
+        return "1:" + lemmaToken(lemma) + " 2:" + tokens.get(0);
+    }
+
+    /** {@code [lemma="..."]} matching {@code lemma} literally (lowercased). */
+    private static String lemmaToken(String lemma) {
+        return "[lemma=\"" + CqlUtils.quoteRegexLiteral(lemma.toLowerCase()) + "\"]";
     }
 
     private CollocateQueryHelper.CollocateSearch executeStoredHitTextCollocateSearch(String lemma, String bcql)

@@ -197,7 +197,7 @@ public class Main {
 
         try (QueryExecutor executor = new BlackLabQueryExecutor(indexPath)) {
             var results = deprel != null
-                ? executor.executeDependencyPattern(lemma, deprel, minLogDice, limit, null)
+                ? executor.executeDependencyPattern(lemma, deprel, minLogDice, limit)
                 : executor.executeCollocations(lemma, "[]", minLogDice, limit);
 
             if (results.isEmpty()) {

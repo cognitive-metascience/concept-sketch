@@ -14,6 +14,10 @@ import java.util.regex.Pattern;
  * {@code pl.marcinmilkowski.word_sketch.config.GrammarConfigLoader} need to
  * walk these bracket boundaries; this class provides the shared primitive.</p>
  *
+ * <p>Numbered labels ({@code 1:} headword, {@code 2:} collocate) are the grammar's Sketch Engine
+ * convention; they are renamed to BlackLab capture names by
+ * {@link BcqlLabels} where patterns reach BlackLab.</p>
+ *
  * <p>Note: {@code GrammarConfigLoader.deriveTokenPosition} extends this logic
  * to also detect numbered label prefixes ({@code 1:[...] 2:[...]}).</p>
  */
@@ -55,6 +59,26 @@ public final class CqlUtils {
     public static String escapeForRegex(String s) {
         if (s == null) return "";
         return s.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private static final String REGEX_METACHARS = ".?+*|{}[]()\"\\#@&<>~^$";
+
+    /**
+     * Quotes a raw value so that it matches literally inside a {@code lemma="..."} constraint
+     * (BlackLab values are Lucene regexes): every regex metacharacter, {@code "} and
+     * {@code \} is backslash-escaped.
+     *
+     * @param s the raw value; {@code null} returns {@code ""}
+     */
+    public static String quoteRegexLiteral(String s) {
+        if (s == null) return "";
+        StringBuilder out = new StringBuilder(s.length() + 4);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (REGEX_METACHARS.indexOf(c) >= 0) out.append('\\');
+            out.append(c);
+        }
+        return out.toString();
     }
 
     /**
@@ -156,7 +180,7 @@ public final class CqlUtils {
         String xposPattern = extractConstraintAttribute(existingConstraint, "xpos");
         String tagPattern = extractConstraintAttribute(existingConstraint, "tag");
         StringBuilder sb = new StringBuilder();
-        sb.append("[lemma=\"").append(escapeForRegex(lemma)).append("\"");
+        sb.append("[lemma=\"").append(quoteRegexLiteral(lemma)).append("\"");
         if (xposPattern != null) {
             sb.append(" & ").append(xposPattern);
         }
@@ -233,7 +257,8 @@ public final class CqlUtils {
     }
 
     /**
-     * Find the position of a labeled capture group (e.g., "2:") in a BCQL pattern.
+     * Find the position of a labeled capture group (e.g., "2:") in a BCQL pattern written in
+     * the grammar's numbered-label convention (before {@link BcqlLabels#toBlackLab} renames them).
      * Returns the 1-based position of that token in the pattern.
      *
      * @param pattern the BCQL pattern string

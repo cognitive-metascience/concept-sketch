@@ -63,8 +63,7 @@ public class StubQueryExecutor implements QueryExecutor {
 
     @Override
     public List<WordSketchResult> executeDependencyPattern(
-            String lemma, String deprel, double minLogDice, int maxResults,
-            String headPosConstraint) throws IOException {
+            String lemma, String deprel, double minLogDice, int maxResults) throws IOException {
         return Collections.emptyList();
     }
 

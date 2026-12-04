@@ -28,6 +28,30 @@ public final class BcqlLabels {
 
     private BcqlLabels() {}
 
+    /**
+     * True iff a numbered label {@code 2:} (the collocate) occurs outside quoted strings, using
+     * the same rules as {@link #toBlackLab}: {@code 2:[}, {@code 2:"x"}, {@code 2:_}, {@code 2:(};
+     * not {@code 12:[}.
+     */
+    public static boolean hasCollocate(String bcql) {
+        if (bcql == null) return false;
+        Matcher quoted = QUOTED.matcher(bcql);
+        int from = 0;
+        while (quoted.find()) {
+            if (hasCollocateLabel(bcql.substring(from, quoted.start()))) return true;
+            from = quoted.end();
+        }
+        return hasCollocateLabel(bcql.substring(from));
+    }
+
+    private static boolean hasCollocateLabel(String unquoted) {
+        Matcher m = NUMBERED_LABEL.matcher(unquoted);
+        while (m.find()) {
+            if (m.group(1).equals("2")) return true;
+        }
+        return false;
+    }
+
     /** Rewrites {@code 1:} and {@code 2:} labels outside quoted strings to BlackLab capture names. */
     public static String toBlackLab(String bcql) {
         StringBuilder out = new StringBuilder(bcql.length() + 8);

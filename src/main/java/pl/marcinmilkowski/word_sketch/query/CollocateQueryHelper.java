@@ -33,7 +33,6 @@ import nl.inl.blacklab.searches.SearchHits;
 
 import pl.marcinmilkowski.word_sketch.utils.BcqlLabels;
 import pl.marcinmilkowski.word_sketch.utils.LogDiceUtils;
-import pl.marcinmilkowski.word_sketch.utils.CqlUtils;
 
 
 import org.jspecify.annotations.NonNull;
@@ -208,7 +207,7 @@ class CollocateQueryHelper {
                     : searchHits.groupStats(groupBy, Results.NO_LIMIT, HitGroupScorer.NONE).execute();
             return new CollocateSearch(headwordFreq, groups);
         } catch (InvalidQuery e) {
-            throw new IllegalArgumentException("BCQL parse error: " + e.getMessage(), e);
+            throw new BcqlSyntaxException("BCQL parse error: " + e.getMessage(), e);
         }
     }
 
@@ -328,9 +327,11 @@ class CollocateQueryHelper {
             if (clampedFetch == 0) return new BcqlPage(total, offset, fetchSize, List.of());
 
             Hits window = hitResults.window(offset, clampedFetch).getHits();
-            HitProperty collocateCapture = CqlUtils.findLabelTokenIndex(bcqlPattern, 2) >= 0
-                    ? collocateLemmaCapture(idx).copyWith(window)
-                    : null;
+            HitProperty collocateCapture = null;
+            if (BcqlLabels.hasCollocate(bcqlPattern)) {
+                HitProperty capture = collocateLemmaCapture(idx);
+                collocateCapture = capture != null ? capture.copyWith(window) : null;
+            }
             Concordances concordances = window.concordances(
                     ContextSize.get(60, 60, Integer.MAX_VALUE), ConcordanceType.FORWARD_INDEX);
 
@@ -365,7 +366,7 @@ class CollocateQueryHelper {
             }
             return new BcqlPage(total, offset, clampedFetch, results);
         } catch (InvalidQuery e) {
-            throw new IllegalArgumentException("BCQL parse error: " + e.getMessage(), e);
+            throw new BcqlSyntaxException("BCQL parse error: " + e.getMessage(), e);
         }
     }
 
@@ -380,10 +381,15 @@ class CollocateQueryHelper {
     /**
      * Lemma of the collocate capture ({@code 2:}) of each hit. Read from the match info, so it
      * is right for relation queries too, where the hit span covers the arc source only.
+     * Returns {@code null} when the index has no {@code lemma} annotation; callers then fall back
+     * to {@link BlackLabSnippetParser#extractLastLemma}.
      */
+    @Nullable
     static HitProperty collocateLemmaCapture(BlackLabIndex idx) {
+        Annotation lemma = idx.mainAnnotatedField().annotation("lemma");
+        if (lemma == null) return null;
         return new HitPropertyCaptureGroup(idx,
-                idx.mainAnnotatedField().annotation("lemma"),
+                lemma,
                 MatchSensitivity.INSENSITIVE,
                 BcqlLabels.COLLOCATE,
                 RelationInfo.SpanMode.FULL_SPAN);

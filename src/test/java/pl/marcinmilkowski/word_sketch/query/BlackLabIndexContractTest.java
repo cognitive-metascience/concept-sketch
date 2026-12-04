@@ -10,6 +10,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import pl.marcinmilkowski.word_sketch.model.sketch.BcqlPage;
+import pl.marcinmilkowski.word_sketch.model.sketch.CollocateResult;
+import pl.marcinmilkowski.word_sketch.utils.LogDiceUtils;
 import pl.marcinmilkowski.word_sketch.model.sketch.WordSketchResult;
 import pl.marcinmilkowski.word_sketch.testsupport.MiniIndexFixture;
 
@@ -109,6 +111,40 @@ class BlackLabIndexContractTest {
     }
 
     @Nested
+    @DisplayName("paging")
+    class Paging {
+        @Test
+        void pageOfOne() throws IOException {
+            BcqlPage page = executor.executeBcqlPage("[lemma=\"model\"]", 1, 1);
+            assertEquals(3, page.total());
+            assertEquals(1, page.results().size());
+        }
+
+        @Test
+        void singleItemPagesAreDistinctAndExhaustive() throws IOException {
+            Set<String> seen = new java.util.HashSet<>();
+            for (int offset = 0; offset < 3; offset++) {
+                BcqlPage page = executor.executeBcqlPage("[lemma=\"model\"]", 1, offset);
+                assertEquals(3, page.total());
+                assertEquals(1, page.results().size());
+                CollocateResult r = page.results().get(0);
+                seen.add(r.docId() + ":" + r.startOffset());
+            }
+            assertEquals(3, seen.size());
+            BcqlPage past = executor.executeBcqlPage("[lemma=\"model\"]", 1, 3);
+            assertEquals(3, past.total());
+            assertTrue(past.results().isEmpty());
+        }
+
+        @Test
+        void withoutCollocateLabelTheLastLemmaOfTheMatchIsReported() throws IOException {
+            BcqlPage page = executor.executeBcqlPage("[lemma=\"decision\"] [lemma=\"making\"]", 5, 0);
+            assertFalse(page.results().isEmpty());
+            page.results().forEach(r -> assertEquals("making", r.collocateLemma()));
+        }
+    }
+
+    @Nested
     @DisplayName("dependency relations")
     class Relations {
         @ParameterizedTest(name = "{0} matches {1} arcs")
@@ -126,8 +162,7 @@ class BlackLabIndexContractTest {
         @Test
         @DisplayName("an arc target with an xpos constraint keeps all matches")
         void constrainedArcTarget() throws IOException {
-            // BlackLab 4.0/4.1 dropped such matches on large indexes (see the
-            // liftArcTargetPosConstraint workaround); the query itself must be exact.
+            // BlackLab 4.0/4.1 dropped such matches on large indexes; the query itself must be exact.
             assertEquals(2, total("[lemma=\"serve\"] -obl-> [xpos=\"NN\"]"));
         }
 
@@ -140,9 +175,28 @@ class BlackLabIndexContractTest {
         @Test
         @DisplayName("dependency sketch groups arc targets by lemma")
         void dependencySketch() throws IOException {
-            List<WordSketchResult> results = executor.executeDependencyPattern("serve", "obl", 0.0, 20, null);
+            List<WordSketchResult> results = executor.executeDependencyPattern("serve", "obl", 0.0, 20);
             assertEquals(Set.of("heuristic", "index"), lemmas(results));
             results.forEach(r -> assertEquals(1, r.frequency(), r.lemma()));
+        }
+
+        @Test
+        @DisplayName("dependency sketch scores with the head lemma's corpus frequency")
+        void dependencySketchLogDice() throws IOException {
+            List<WordSketchResult> results = executor.executeDependencyPattern("serve", "obl", 0.0, 20);
+            WordSketchResult heuristic = results.stream()
+                    .filter(r -> r.lemma().equals("heuristic")).findFirst().orElseThrow();
+            double expected = LogDiceUtils.compute(1,
+                    executor.getTotalFrequency("serve"), executor.getTotalFrequency("heuristic"));
+            assertEquals(expected, heuristic.logDice(), 1e-9);
+        }
+
+        @Test
+        @DisplayName("BCQL syntax errors surface as BcqlSyntaxException")
+        void syntaxErrorsPropagate() {
+            assertThrows(BcqlSyntaxException.class, () -> executor.executeSurfaceCollocations(
+                    "1:[lemma=\"serve\"] 2:[", 0.0, 20));
+            assertThrows(BcqlSyntaxException.class, () -> executor.executeBcqlPage("[lemma=", 5, 0));
         }
 
         @Test

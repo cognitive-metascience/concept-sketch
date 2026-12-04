@@ -78,4 +78,26 @@ class CqlUtilsTest {
         String result = CqlUtils.extractConstraintAttribute(constraint, "xpos");
         assertEquals("xpos=\"\"", result);
     }
+
+    // ── quoteRegexLiteral ─────────────────────────────────────────────────────
+
+    @org.junit.jupiter.api.Test
+    void quoteRegexLiteral_escapesMetacharacters() {
+        String[][] cases = {
+                {"c++", "c\\+\\+"}, {"u.s.", "u\\.s\\."}, {"o'clock", "o'clock"}, {"plain", "plain"},
+                {"a|b", "a\\|b"}, {"f(x)[y]{z}", "f\\(x\\)\\[y\\]\\{z\\}"},
+                {"a^b$c", "a\\^b\\$c"}, {"a#b@c&d", "a\\#b\\@c\\&d"},
+                {"a<b>c~d", "a\\<b\\>c\\~d"}, {"a?b*c", "a\\?b\\*c"},
+        };
+        for (String[] c : cases) {
+            assertEquals(c[1], CqlUtils.quoteRegexLiteral(c[0]), c[0]);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void quoteRegexLiteral_quotesAndBackslashes() {
+        assertEquals("a\\\"b", CqlUtils.quoteRegexLiteral("a\"b"));
+        assertEquals("a\\\\b", CqlUtils.quoteRegexLiteral("a\\b"));
+        assertEquals("", CqlUtils.quoteRegexLiteral(null));
+    }
 }

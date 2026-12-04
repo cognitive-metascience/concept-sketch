@@ -185,4 +185,43 @@ class BlackLabQueryExecutorTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("containsArc: relation arcs outside quotes only")
+    void containsArc_detectsArcsOutsideQuotes() {
+        assertTrue(BlackLabQueryExecutor.containsArc("1:[lemma=\"serve\"] -obl-> 2:[]"));
+        assertTrue(BlackLabQueryExecutor.containsArc("^--> _"));
+        assertTrue(BlackLabQueryExecutor.containsArc("_ -obl:agent-> _"));
+        assertFalse(BlackLabQueryExecutor.containsArc("1:[lemma=\"a\"] 2:[xpos=\"JJ.*\"]"));
+        assertFalse(BlackLabQueryExecutor.containsArc("[word=\"-x->\"]"));
+    }
+
+    @Test
+    @DisplayName("dominantPos: highest count wins, ties go to the first tag alphabetically")
+    void dominantPos_prefersHighestCount() {
+        assertEquals("NN", BlackLabQueryExecutor.dominantPos(java.util.Map.of("VB", 2L, "NN", 5L)));
+        assertEquals("NN", BlackLabQueryExecutor.dominantPos(java.util.Map.of("VB", 3L, "NN", 3L)));
+    }
+
+    @Test
+    @DisplayName("lemma regex metacharacters are quoted in built patterns")
+    void lemmasAreQuotedInBuiltPatterns() {
+        assertEquals("\"c\\+\\+\" [xpos=\"NN\"]",
+                BlackLabQueryExecutor.buildBcqlWithLemmaPrepended("[xpos=\"NN\"]", "C++"));
+        assertEquals("1:[lemma=\"u\\.s\\.\"] 2:[xpos=\"NN\"]",
+                BlackLabQueryExecutor.buildCaptureGroupedBcql("[xpos=\"NN\"]", "U.S."));
+    }
+
+    @Test
+    @DisplayName("hit-text fallback: rethrown for arc patterns and syntax errors, allowed otherwise")
+    void hitTextFallbackGuard() {
+        IllegalArgumentException capture = new IllegalArgumentException("capture group not found");
+        assertThrows(IllegalArgumentException.class, () ->
+                BlackLabQueryExecutor.rethrowUnlessHitTextFallbackApplies(capture, "1:[lemma=\"a\"] -obl-> 2:[]"));
+        assertThrows(BcqlSyntaxException.class, () ->
+                BlackLabQueryExecutor.rethrowUnlessHitTextFallbackApplies(
+                        new BcqlSyntaxException("BCQL parse error", capture), "1:[lemma=\"a\"] 2:[]"));
+        assertDoesNotThrow(() ->
+                BlackLabQueryExecutor.rethrowUnlessHitTextFallbackApplies(capture, "1:[lemma=\"a\"] 2:[]"));
+    }
 }
