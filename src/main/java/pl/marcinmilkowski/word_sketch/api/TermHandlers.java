@@ -58,6 +58,13 @@ class TermHandlers {
                 result.candidates().stream().map(TermEntry::of).toList()));
     }
 
+    private record FramesResponse(String status, List<TermFrame> frames) {}
+
+    /** {@code GET /api/terms/frames}: name, BCQL, row hint and description of each frame. */
+    void handleFrames(HttpExchange exchange) throws IOException {
+        HttpApiUtils.sendJsonResponse(exchange, new FramesResponse("ok", extractor.frames()));
+    }
+
     private TermRequest parseRequest(Map<String, String> params) {
         TermRequest request = TermRequest.defaults()
                 .withMinDocs(HttpApiUtils.parseIntParam(params, "minDocs", 3))

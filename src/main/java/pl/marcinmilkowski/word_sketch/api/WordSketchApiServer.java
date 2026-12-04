@@ -41,6 +41,7 @@ import java.util.Objects;
  * - POST /api/visual/radial                 - Radial plot (POST-only)
  * - POST /api/bcql                          - Arbitrary BCQL query
  * - GET  /api/terms                         - Term candidates (only after {@link #enableTerms})
+ * - GET  /api/terms/frames                  - Term frames (only after {@link #enableTerms})
  */
 public class WordSketchApiServer {
 
@@ -117,6 +118,8 @@ public class WordSketchApiServer {
         if (termHandlers != null) {
             registerGetHandler(server, "/api/terms",
                 HttpApiUtils.wrapWithErrorHandling(termHandlers::handleTerms, "Term extraction"));
+            registerGetHandler(server, "/api/terms/frames",
+                HttpApiUtils.wrapWithErrorHandling(termHandlers::handleFrames, "Term frames"));
         }
 
         // POST with JSON body to avoid URL encoding issues

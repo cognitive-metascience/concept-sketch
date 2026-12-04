@@ -70,6 +70,20 @@ class TermHandlersTest {
     }
 
     @Test
+    void framesEndpointListsNamesHintsAndDescriptions() throws Exception {
+        MockExchangeFactory.MockExchange ex = new MockExchangeFactory.MockExchange("http://localhost/api/terms/frames");
+        HttpApiUtils.wrapWithErrorHandling(handlers::handleFrames, "test").handle(ex);
+        assertEquals(200, ex.statusCode, ex.getResponseBodyAsString());
+        JsonNode frames = HttpApiUtils.mapper().readTree(ex.getResponseBodyAsString()).path("frames");
+        List<String> names = new ArrayList<>();
+        frames.forEach(f -> names.add(f.path("name").asText()));
+        assertEquals(List.of("as", "appos", "poss", "by", "this", "than"), names);
+        assertEquals("link", frames.get(0).path("rowHint").asText());
+        assertTrue(frames.get(0).path("description").asText().contains("as"));
+        assertTrue(frames.get(0).has("bcql"));
+    }
+
+    @Test
     void badParametersAreClientErrors() throws Exception {
         for (String query : List.of("frames=nope", "stratum=4", "top=0")) {
             MockExchangeFactory.MockExchange ex = new MockExchangeFactory.MockExchange("http://localhost/api/terms?" + query);
