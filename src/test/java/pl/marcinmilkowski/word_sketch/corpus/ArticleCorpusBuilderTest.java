@@ -111,7 +111,7 @@ class ArticleCorpusBuilderTest {
     }
 
     @Test
-    @DisplayName("unsectioned article: the abstract ends where the JATS abstract text ends; header fields such as License are skipped")
+    @DisplayName("unsectioned article: the abstract ends where the JATS abstract text ends; header fields, licence lines and a long funding block before the title are skipped")
     void unsectioned() throws IOException {
         List<Sent> s = read("fpsyg-09-00002.conllu");
         assertEquals(List.of("abstract/Abstract:Toy models mislead.", "body/:But they help.",

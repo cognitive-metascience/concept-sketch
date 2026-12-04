@@ -46,8 +46,12 @@ public final class ArticleCorpusBuilder {
     private static final Pattern HEADER_FIELD = Pattern.compile(
             "^(Psychology\\.?|Psychol\\.|(Journal Abbreviation|ISSN|ISBN|Publisher|License|Product Information"
             + "|epreprint publication date):.*)$");
-    /** Header lines after the journal fields that may hold the title (book reviews carry product fields first). */
-    private static final int TITLE_CANDIDATES = 8;
+    /**
+     * Header lines after the journal fields that may hold the title. Licence lines, book-review
+     * product fields and funding blocks (grant numbers, funders) can come first; a line is taken
+     * as the title only if it matches an expected JATS title, so a wide window is safe.
+     */
+    private static final int TITLE_CANDIDATES = 40;
     /** Header lines are searched for markers and "Abstract" only this far after the title. */
     private static final int HEADER_WINDOW = 60;
     /** How many JATS files ahead of the expected one are tried when a title does not match. */
