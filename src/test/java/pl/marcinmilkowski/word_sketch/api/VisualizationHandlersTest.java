@@ -69,4 +69,19 @@ class VisualizationHandlersTest {
         assertTrue(contentType.startsWith("image/svg+xml"),
             "Content-Type must be image/svg+xml, got: " + contentType);
     }
+
+    @Test
+    void handleVisualRadial_passesTitleAndLegendLabelsToThePlot() throws Exception {
+        String body = "{\"center\":\"theory − model\",\"mode\":\"signed\",\"title\":\"theory vs model\"," +
+                "\"subtitle\":\"Difference in logDice\",\"scoreLabel\":\"logDice difference\"," +
+                "\"positiveLabel\":\"more with theory\",\"negativeLabel\":\"more with model\"," +
+                "\"items\":[{\"label\":\"true\",\"score\":2.0},{\"label\":\"fit\",\"score\":-3.0}]}";
+        MockExchangeFactory.MockPostBodyExchange ex = postExchange(body);
+        handlers().handleVisualRadial(ex);
+        assertEquals(200, ex.statusCode);
+        String svg = ex.getResponseBodyAsString();
+        for (String text : new String[]{"theory vs model", "Difference in logDice", "more with theory", "more with model"}) {
+            assertTrue(svg.contains(text), text);
+        }
+    }
 }

@@ -23,7 +23,7 @@ class VisualizationHandlers {
 
     private static final Logger logger = LoggerFactory.getLogger(VisualizationHandlers.class);
 
-    private static final int MAX_RADIAL_ITEMS = 40;
+    private static final int MAX_RADIAL_ITEMS = RadialPlot.MAX_ITEMS;
 
     /** Valid render modes for the radial plot endpoint. */
     enum RenderMode {
@@ -48,7 +48,18 @@ class VisualizationHandlers {
 
     /** Parsed and validated request parameters for {@link #handleVisualRadial}. */
     private record RadialRequest(String center, int width, int height,
-                                 List<RadialPlot.Item> items, @Nullable RenderMode renderMode) {}
+                                 List<RadialPlot.Item> items, @Nullable RenderMode renderMode,
+                                 RadialPlot.Labels labels) {}
+
+    /** Optional text field, at most {@link HttpApiUtils#MAX_PARAM_LENGTH} characters. */
+    private static String text(ObjectNode obj, String field) {
+        String value = obj.path(field).textValue();
+        if (value != null && value.length() > HttpApiUtils.MAX_PARAM_LENGTH) {
+            throw new IllegalArgumentException("Field '" + field + "' exceeds maximum length of "
+                    + HttpApiUtils.MAX_PARAM_LENGTH + " characters");
+        }
+        return value;
+    }
 
     private RadialRequest parseRadialRequest(ObjectNode obj) {
         String center = obj.path("center").textValue();
@@ -94,12 +105,15 @@ class VisualizationHandlers {
         }
 
         RenderMode renderMode = RenderMode.parse(obj.path("mode").textValue());
-        return new RadialRequest(center, width, height, items, renderMode);
+        RadialPlot.Labels labels = new RadialPlot.Labels(text(obj, "title"), text(obj, "subtitle"),
+                text(obj, "scoreLabel"), text(obj, "positiveLabel"), text(obj, "negativeLabel"));
+        return new RadialRequest(center, width, height, items, renderMode, labels);
     }
 
     /**
      * POST /api/visual/radial
-     * Body JSON: { center: "word", width: 840, height: 520, items: [{label:"", score: 3.2}, ...] }
+     * Body JSON: { center: "word", width: 840, height: 520, items: [{label:"", score: 3.2}, ...],
+     *             mode: "signed" (optional), title, subtitle, scoreLabel, positiveLabel, negativeLabel (optional) }
      * Returns: image/svg+xml
      */
     void handleVisualRadial(HttpExchange exchange) throws IOException {
@@ -107,8 +121,8 @@ class VisualizationHandlers {
         RadialRequest req = parseRadialRequest(obj);
 
         String svg = switch (req.renderMode()) {
-            case null   -> RadialPlot.renderFromItems(req.center(), req.items(), req.width(), req.height(), null);
-            case SIGNED -> RadialPlot.renderFromItems(req.center(), req.items(), req.width(), req.height(), "signed");
+            case null   -> RadialPlot.renderFromItems(req.center(), req.items(), req.width(), req.height(), null, req.labels());
+            case SIGNED -> RadialPlot.renderFromItems(req.center(), req.items(), req.width(), req.height(), "signed", req.labels());
         };
         byte[] bytes = svg.getBytes(StandardCharsets.UTF_8);
         HttpApiUtils.sendBinaryResponse(exchange, "image/svg+xml; charset=utf-8", bytes);

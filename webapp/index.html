@@ -1083,7 +1083,7 @@
             <div class="radial-subtitle" id="radialSubtitle"></div>
             <div class="radial-controls">
                 <label for="radialCount">Items</label>
-                <input type="number" id="radialCount" value="20" min="5" max="100">
+                <input type="number" id="radialCount" value="20" min="5" max="40">
             </div>
             <div id="radialSvgContainer" class="radial-svg-container"></div>
             <div class="radial-legend" id="radialLegend"></div>
@@ -1597,7 +1597,8 @@
                 title: `${currentWord || 'Word'} • ${pattern.name}`,
                 subtitle: `Pattern: ${pattern.cql}`,
                 centerLabel: currentWord || 'word',
-                items
+                items,
+                scoreLabel: 'logDice'
             });
         }
 
@@ -1619,15 +1620,17 @@
                 title: `${adj.word} • noun profile`,
                 subtitle: `Category: ${adj.category} • present in ${adj.present_in}/${adj.total_nouns}`,
                 centerLabel: adj.word,
-                items
+                items,
+                scoreLabel: 'logDice'
             });
         }
 
         // Store current plot data for re-rendering when item count changes
         let currentRadialPlot = { title: '', subtitle: '', centerLabel: '', items: [], mode: '' };
+        const RADIAL_MAX_ITEMS = 40;   // RadialPlot.MAX_ITEMS on the server
 
         async function renderRadialPlot() {
-            const { title, subtitle, centerLabel, items, mode } = currentRadialPlot;
+            const { title, subtitle, centerLabel, items, mode, scoreLabel, positiveLabel, negativeLabel } = currentRadialPlot;
             const modal = document.getElementById('radialModal');
             const container = document.getElementById('radialSvgContainer');
             const legend = document.getElementById('radialLegend');
@@ -1638,10 +1641,18 @@
             try {
                 const apiUrl = getApiUrl();
                 const countInput = document.getElementById('radialCount');
-                const maxItems = Math.max(5, Math.min(100, parseInt(countInput?.value || '20', 10)));
-                // Use smaller dimensions to fit dialog better
-                const payload = { center: centerLabel || '', width: 840, height: 560, items: items.slice(0, maxItems) };
+                const maxItems = Math.max(5, Math.min(RADIAL_MAX_ITEMS, parseInt(countInput?.value || '20', 10)));
+                // Strongest first, so that the slice keeps the items the plot would keep
+                const shown = [...items].sort((a, b) => Math.abs(b.score || 0) - Math.abs(a.score || 0)).slice(0, maxItems);
+                // The SVG carries its own title, subtitle and legend, so a downloaded file reads on its own
+                const by = scoreLabel || 'score';
+                const svgSubtitle = mode === 'signed' ? subtitle
+                    : shown.length < items.length ? `${shown.length} strongest of ${items.length} collocates by ${by}` : `${items.length} collocates by ${by}`;
+                const payload = { center: centerLabel || '', width: 840, height: 560, items: shown,
+                    title: title || '', subtitle: svgSubtitle || '', scoreLabel: scoreLabel || 'score' };
                 if (mode) payload.mode = mode;
+                if (positiveLabel) payload.positiveLabel = positiveLabel;
+                if (negativeLabel) payload.negativeLabel = negativeLabel;
                 const response = await fetch(`${apiUrl}/api/visual/radial`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1654,11 +1665,8 @@
                 // Insert server-rendered SVG
                 container.innerHTML = svgText;
 
-                // Simple legend - use plain text symbols instead of HTML entities
-                const maxScore = Math.max(1, ...items.map(i => Math.abs(i.score || 0)));
-                legend.innerHTML = mode === 'signed'
-                    ? `<span><span class="dot legend-dot-positive"></span> positive (A>B) &nbsp; <span><span class="dot legend-dot-negative"></span> negative (B>A)</span>`
-                    : `<span><span class="dot legend-dot-default"></span> max ${maxScore.toFixed(2)}</span>`;
+                // The legend is part of the SVG
+                legend.innerHTML = '';
 
             } catch (err) {
                 container.innerHTML = `<div class="error">Failed to render radial plot: ${err.message}</div>`;
@@ -1688,14 +1696,14 @@
             URL.revokeObjectURL(url);
         }
 
-        async function showRadialPlot({ title, subtitle, centerLabel, items, mode }) {
+        async function showRadialPlot({ title, subtitle, centerLabel, items, mode, scoreLabel, positiveLabel, negativeLabel }) {
             const modal = document.getElementById('radialModal');
 
             document.getElementById('radialTitle').textContent = title || 'Radial Plot';
             document.getElementById('radialSubtitle').textContent = subtitle || '';
 
             // Store plot data for re-rendering when item count changes
-            currentRadialPlot = { title, subtitle, centerLabel, items, mode };
+            currentRadialPlot = { title, subtitle, centerLabel, items, mode, scoreLabel, positiveLabel, negativeLabel };
 
             // Set up event listener for radialCount input changes
             const countInput = document.getElementById('radialCount');
@@ -1720,7 +1728,10 @@
                 subtitle: `Difference in logDice: ${nounA} − ${nounB}`,
                 centerLabel: `${nounA} − ${nounB}`,
                 items,
-                mode: 'signed'
+                mode: 'signed',
+                scoreLabel: 'logDice difference',
+                positiveLabel: `more with ${nounA}`,
+                negativeLabel: `more with ${nounB}`
             });
         }
 
@@ -3078,7 +3089,6 @@
         // Active filters for dependency relations - populated dynamically from /api/relations/dep
         // Now uses relation ID as the key instead of deprel to support multiple relations with same deprel
         let activeDepFilters = {};
-        let currentDepRadialData = { relationId: '', lemma: '' };
 
         // Load dependency relations and populate filters dynamically
         async function loadDependencyRelations() {
@@ -3307,26 +3317,13 @@
         }
 
         function showDepRadial(relationId, lemma) {
-            // Store current radial data for re-rendering
-            currentDepRadialData = { relationId, lemma };
-
-            // Fetch dependency data and render radial plot
-            const apiUrl = getApiUrl();
-            const modal = document.getElementById('radialModal');
-            const title = document.getElementById('radialTitle');
-            const subtitle = document.getElementById('radialSubtitle');
             const svgContainer = document.getElementById('radialSvgContainer');
-            const radialCount = document.getElementById('radialCount');
-            const legend = document.getElementById('radialLegend');
-
-            // Show modal with loading state
-            title.textContent = 'Loading...';
-            subtitle.textContent = `Dependency relation: ${relationId}`;
+            document.getElementById('radialTitle').textContent = 'Loading...';
+            document.getElementById('radialSubtitle').textContent = `Dependency relation: ${relationId}`;
             svgContainer.innerHTML = '<div class="loading">Generating radial plot...</div>';
-            modal.classList.add('active');
+            document.getElementById('radialModal').classList.add('active');
 
-            // Fetch dependency sketch data
-            fetch(`${apiUrl}/api/sketch/${encodeURIComponent(lemma)}/dep/${relationId}`)
+            fetch(`${getApiUrl()}/api/sketch/${encodeURIComponent(lemma)}/dep/${relationId}`)
                 .then(res => res.json())
                 .then(data => {
                     const relationData = data.patterns?.[relationId] || data.relations?.[relationId] || data;
@@ -3335,66 +3332,19 @@
                         svgContainer.innerHTML = '<div class="empty-state-text">No data available for radial plot</div>';
                         return;
                     }
-
-                    // Prepare items for radial plot
-                    const count = Number.parseInt(radialCount.value, 10) || 20;
-                    const items = collocates.slice(0, count).map(c => ({
-                        word: c.lemma,
-                        score: c.logDice
-                    }));
-
-                    // Update title
-                    title.textContent = `"${lemma}" - ${relationId}`;
-                    subtitle.textContent = `${collocates.length} collocates by logDice score`;
-
-                    // Build legend with color coding
-                    const deprel = extractDeprelFromId(relationId);
-                    legend.innerHTML = `
-                        <span><span class="dot legend-dot-default"></span>Head: ${lemma}</span>
-                        <span><span class="dot legend-dot-seed"></span>Deprel: ${deprel}</span>
-                        <span><span class="dot legend-dot-core"></span>Dependents: ${items.length} shown</span>
-                    `;
-
-                    // Call radial plot API for dependency sketch
-                    renderDepRadialPlot(apiUrl, lemma, items);
+                    const relationName = relationData.name || `dependency: ${extractDeprelFromId(relationId)}`;
+                    showRadialPlot({
+                        title: `${lemma} • ${relationName}`,
+                        subtitle: `${collocates.length} collocates by logDice`,
+                        centerLabel: lemma,
+                        items: collocates.map(c => ({ label: c.lemma, score: c.logDice || 0 })),
+                        scoreLabel: 'logDice'
+                    });
                 })
                 .catch(err => {
-                    svgContainer.innerHTML = `<div class="error">Failed to fetch data: ${err.message}</div>`;
+                    svgContainer.innerHTML = `<div class="error">Failed to fetch data: ${escapeHtml(err.message)}</div>`;
                 });
         }
-
-        function renderDepRadialPlot(apiUrl, lemma, items) {
-            const svgContainer = document.getElementById('radialSvgContainer');
-
-            const radialBody = JSON.stringify({
-                center: lemma,
-                width: 840,
-                height: 560,
-                items: items,
-                mode: 'signed'
-            });
-
-            fetch(`${apiUrl}/api/visual/radial`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: radialBody
-            })
-            .then(res => res.text())
-            .then(svg => {
-                document.getElementById('radialSvgContainer').innerHTML = svg;
-            })
-            .catch(err => {
-                svgContainer.innerHTML = `<div class="error">Failed to render radial: ${err.message}</div>`;
-            });
-        }
-
-        // Re-render radial when count changes
-        document.getElementById('radialCount')?.addEventListener('change', function() {
-            // Trigger re-render by calling showDepRadial again if modal is open
-            if (document.getElementById('radialModal').classList.contains('active') && currentDepRadialData.relationId) {
-                showDepRadial(currentDepRadialData.relationId, currentDepRadialData.lemma);
-            }
-        });
 
         // Enter key for dependency sketch search
         document.getElementById('depWordInput').addEventListener('keypress', function(e) {
