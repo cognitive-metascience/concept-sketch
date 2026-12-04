@@ -79,7 +79,7 @@ class ArticleCorpusBuilderTest {
     }
 
     @Test
-    @DisplayName("keeps prose only: drops header, headings, markers, references and categories")
+    @DisplayName("keeps prose only: drops header, headings, markers, the specialty note, formula placeholders, references and categories")
     void keptSentences() throws IOException {
         assertEquals(List.of(
                         "The model predicts errors.", "Models matter.", "The model predicts errors.",

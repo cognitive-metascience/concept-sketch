@@ -43,6 +43,8 @@ public final class ArticleCorpusBuilder {
     private static final String ARTICLE_START = "Journal Information";
     private static final String ARTICLE_END = "Article Categories";
     private static final Pattern MARKER = Pattern.compile("^\\[[A-Za-z][\\w-]*\\]");
+    /** Placeholder left where a display formula was, e.g. "[ Formula ID : E1 ]". */
+    private static final Pattern FORMULA = Pattern.compile("^\\[\\s*Formula ID\\b");
     private static final Pattern HEADER_FIELD = Pattern.compile(
             "^(Psychology\\.?|Psychol\\.|(Journal Abbreviation|ISSN|ISBN|Publisher|License|Product Information"
             + "|epreprint publication date):.*)$");
@@ -213,7 +215,9 @@ public final class ArticleCorpusBuilder {
                 Sentence s = sents.get(i);
                 String text = s.text();
                 if (text.startsWith(ARTICLE_END) || SectionClassifier.isReferencesHeading(text)) break;
-                if (MARKER.matcher(text).find()) continue;
+                if (MARKER.matcher(text).find() || FORMULA.matcher(text).find()) continue;
+                // Older articles carry the specialty note in the body, without a marker.
+                if (!JatsArticleReader.specialtyIn(text).isEmpty()) continue;
                 if (s.tokens().size() <= MAX_HEADING_WORDS) {
                     String norm = SectionClassifier.normalize(text);
                     if (norm.equals("abstract")) {
