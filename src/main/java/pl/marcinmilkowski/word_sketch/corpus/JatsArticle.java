@@ -10,11 +10,12 @@ import java.util.List;
  * @param title     article title as plain text
  * @param year      publication year (electronic, else collection), or empty
  * @param category  article category, e.g. {@code Original Research}, or empty
- * @param specialty specialty section of the journal, e.g. {@code Cognition}, or empty
- * @param headings  body section headings in document order
+ * @param specialty    specialty section of the journal, e.g. {@code Cognition}, or empty
+ * @param abstractText text of the abstract(s), or empty
+ * @param headings     body section headings in document order
  */
 public record JatsArticle(String id, String doi, String title, String year, String category,
-                          String specialty, List<Heading> headings) {
+                          String specialty, String abstractText, List<Heading> headings) {
 
     /**
      * A body section heading.

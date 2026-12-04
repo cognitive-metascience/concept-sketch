@@ -61,7 +61,7 @@ class ArticleCorpusBuilderTest {
     }
 
     @Test
-    @DisplayName("report: three articles, two matched to XML, one of each side unmatched")
+    @DisplayName("report: three articles, two matched to XML (one title split over two sentences), one of each side unmatched")
     void report() {
         assertEquals(3, report.articles());
         assertEquals(2, report.matched());
@@ -111,10 +111,11 @@ class ArticleCorpusBuilderTest {
     }
 
     @Test
-    @DisplayName("unsectioned article: body text, then back matter; metadata from its XML")
+    @DisplayName("unsectioned article: the abstract ends where the JATS abstract text ends; header fields such as License are skipped")
     void unsectioned() throws IOException {
         List<Sent> s = read("fpsyg-09-00002.conllu");
-        assertEquals(List.of("body/:Toy models mislead.", "backmatter/Footnotes:1 See Craver."),
+        assertEquals(List.of("abstract/Abstract:Toy models mislead.", "body/:But they help.",
+                        "backmatter/Footnotes:1 See Craver."),
                 s.stream().map(x -> x.attr("section") + "/" + x.attr("heading") + ":" + x.text()).toList());
         assertEquals("Theoretical and Philosophical Psychology", s.get(0).attr("specialty"));
     }

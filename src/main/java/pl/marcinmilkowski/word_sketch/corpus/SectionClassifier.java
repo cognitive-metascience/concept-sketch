@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 /**
  * Assigns a coarse section class to a heading path: {@code abstract}, {@code intro},
  * {@code methods}, {@code results}, {@code discussion}, {@code conclusion}, {@code backmatter},
- * or {@code other}. The innermost recognised title decides, so "Experiment 1 &gt; Method &gt;
+ * or {@code body} (prose under a topical heading, or under none). The innermost recognised title decides, so "Experiment 1 &gt; Method &gt;
  * Participants" is methods; when no title is recognised the JATS {@code sec-type} of the
  * top-level section is used.
  */
@@ -17,7 +17,6 @@ public final class SectionClassifier {
     public static final String ABSTRACT = "abstract";
     public static final String BODY = "body";
     public static final String BACKMATTER = "backmatter";
-    public static final String OTHER = "other";
 
     /** Whole-heading match: back-matter headings are fixed phrases. */
     private static final Pattern BACK_MATTER = Pattern.compile(
@@ -53,7 +52,7 @@ public final class SectionClassifier {
             if (cls != null) return cls;
         }
         String fromType = classifyTitle(topSecType.replace('|', ' '));
-        return fromType != null ? fromType : OTHER;
+        return fromType != null ? fromType : BODY;
     }
 
     /** True for stand-alone back-matter headings (acknowledgments, funding, notes ...). */

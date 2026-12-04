@@ -44,7 +44,10 @@ public final class ArticleCorpusBuilder {
     private static final String ARTICLE_END = "Article Categories";
     private static final Pattern MARKER = Pattern.compile("^\\[[A-Za-z][\\w-]*\\]");
     private static final Pattern HEADER_FIELD = Pattern.compile(
-            "^(Psychology|Psychol\\.|Journal Abbreviation:.*|ISSN:.*|Publisher:.*)$");
+            "^(Psychology\\.?|Psychol\\.|(Journal Abbreviation|ISSN|ISBN|Publisher|License|Product Information"
+            + "|epreprint publication date):.*)$");
+    /** Header lines after the journal fields that may hold the title (book reviews carry product fields first). */
+    private static final int TITLE_CANDIDATES = 8;
     /** Header lines are searched for markers and "Abstract" only this far after the title. */
     private static final int HEADER_WINDOW = 60;
     /** How many JATS files ahead of the expected one are tried when a title does not match. */
@@ -123,9 +126,17 @@ public final class ArticleCorpusBuilder {
             count++;
             int titleIdx = 1;
             while (titleIdx < sents.size() && HEADER_FIELD.matcher(sents.get(titleIdx).text()).matches()) titleIdx++;
+            // The title is one header line, or two when the tagger split it ("STOP TALKING!" + rest).
+            JatsArticle jats = null;
+            int end = Math.min(sents.size(), titleIdx + TITLE_CANDIDATES);
+            for (int k = titleIdx; jats == null && k < end; k++) {
+                jats = match(sents.get(k).text());
+                if (jats == null && k + 1 < sents.size()) {
+                    jats = match(sents.get(k).text() + " " + sents.get(k + 1).text());
+                }
+                if (jats != null) titleIdx = k;
+            }
             String title = titleIdx < sents.size() ? sents.get(titleIdx).text() : "";
-
-            JatsArticle jats = match(title);
             String file;
             if (jats != null) {
                 matched++;
@@ -133,7 +144,7 @@ public final class ArticleCorpusBuilder {
             } else {
                 unmatchedTitles.add(title);
                 file = String.format("unmatched-%06d", count);
-                jats = new JatsArticle(file, "", title, "", "", headerSpecialty(sents, titleIdx), List.of());
+                jats = new JatsArticle(file, "", title, "", "", headerSpecialty(sents, titleIdx), "", List.of());
             }
 
             int written = write(sents, bodyStart(sents, titleIdx), jats, outDir.resolve(file + ".conllu"));
@@ -188,6 +199,7 @@ public final class ArticleCorpusBuilder {
     /** Writes the kept body sentences of one article; returns how many were written. */
     private static int write(List<Sentence> sents, int start, JatsArticle jats, Path file) throws IOException {
         List<JatsArticle.Heading> headings = jats.headings();
+        String abstractKey = textKey(jats.abstractText());
         int nextHeading = 0;
         String section = SectionClassifier.BODY;
         String heading = "";
@@ -218,6 +230,12 @@ public final class ArticleCorpusBuilder {
                         heading = text.replaceAll("[.:\\s]+$", "");
                         continue;
                     }
+                }
+                if (section.equals(SectionClassifier.ABSTRACT) && !abstractKey.isEmpty()
+                        && !abstractKey.contains(textKey(text))) {
+                    // The abstract has no closing heading when the body opens without one.
+                    section = SectionClassifier.BODY;
+                    heading = "";
                 }
                 comment(out, "section", section);
                 comment(out, "heading", heading);
@@ -256,8 +274,13 @@ public final class ArticleCorpusBuilder {
     }
 
     private static String titleKey(String title) {
-        String key = title.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+        String key = textKey(title);
         return key.length() > 60 ? key.substring(0, 60) : key;
+    }
+
+    /** Lower-case letters and digits only, so tokenisation and markup differences do not matter. */
+    private static String textKey(String text) {
+        return text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
     }
 
     private static String surface(List<String> tokens) {

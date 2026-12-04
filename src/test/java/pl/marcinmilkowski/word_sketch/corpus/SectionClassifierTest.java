@@ -30,8 +30,8 @@ class SectionClassifierTest {
             "Discussion > Limitations ; discussion",
             "Conclusions ; conclusion",
             "Concluding Remarks ; conclusion",
-            "Experiment 1 ; other",
-            "The Free Energy Principle ; other",
+            "Experiment 1 ; body",
+            "The Free Energy Principle ; body",
             "Conflict of Interest Statement ; backmatter",
             "Author Contributions ; backmatter",
             "Data Availability Statement ; backmatter",
@@ -46,7 +46,7 @@ class SectionClassifierTest {
     void secTypeFallback() {
         assertEquals("methods", SectionClassifier.classify(List.of("Study Design Overview", "Sample"), "methods"));
         assertEquals("methods", SectionClassifier.classify(List.of("What We Did"), "materials|methods"));
-        assertEquals("other", SectionClassifier.classify(List.of("What We Did"), ""));
+        assertEquals("body", SectionClassifier.classify(List.of("What We Did"), ""));
     }
 
     @Test

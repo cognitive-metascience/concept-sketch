@@ -37,6 +37,7 @@ class JatsArticleReaderTest {
         assertEquals("2017", a.year());
         assertEquals("Opinion", a.category());
         assertTrue(a.headings().isEmpty());
+        assertEquals("Toy models mislead.", a.abstractText());
     }
 
     @Test

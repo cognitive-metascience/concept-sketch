@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import pl.marcinmilkowski.word_sketch.api.WordSketchApiServer;
 import pl.marcinmilkowski.word_sketch.config.GrammarConfig;
 import pl.marcinmilkowski.word_sketch.config.GrammarConfigLoader;
+import pl.marcinmilkowski.word_sketch.corpus.ArticleCorpusBuilder;
 import pl.marcinmilkowski.word_sketch.exploration.spi.ExplorationService;
 import pl.marcinmilkowski.word_sketch.exploration.SemanticFieldExplorer;
 import pl.marcinmilkowski.word_sketch.indexer.blacklab.BlackLabConllUIndexer;
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * BlackLab provides native CoNLL-U dependency indexing and CQL query support.
  *
  * Commands:
+ *   build-articles --conllu tagged.conllu --xml-dir jats/ --output articles/
  *   blacklab-index --input corpus.conllu --output data/index/
  *   blacklab-query --index data/index/ --lemma theory --deprel amod
  *   server --index data/index/ --port 8080
@@ -45,6 +47,9 @@ public class Main {
             String command = args[0].toLowerCase();
 
             switch (command) {
+                case "build-articles":
+                    handleBuildArticlesCommand(args);
+                    break;
                 case "blacklab-index":
                     handleBlackLabIndexCommand(args);
                     break;
@@ -73,6 +78,11 @@ public class Main {
             Usage: java -jar concept-sketch.jar <command> [options]
 
             Commands:
+              build-articles --conllu <tagged.conllu> --xml-dir <jats-dir> --output <dir>
+                  Split a tagged article stream into one CoNLL-U file per article, with
+                  section and metadata from the JATS originals as sentence comments;
+                  writes <dir>/articles.tsv. Index <dir> with blacklab-index.
+
               blacklab-index --input <file.conllu|chunk-dir> --output <index-dir>
                   Index a CoNLL-U file with BlackLab
                   Options:
@@ -109,6 +119,21 @@ public class Main {
               curl 'http://localhost:8080/api/sketch/theory?deprel=amod'
 
             """);
+    }
+
+    private static void handleBuildArticlesCommand(String[] args) throws IOException {
+        Map<String, String> params = parseCommandArguments(args, "build-articles");
+        String conllu = getParam(params, "--conllu");
+        String xmlDir = getParam(params, "--xml-dir");
+        String output = getParam(params, "--output", "-o");
+        if (conllu == null || xmlDir == null || output == null) {
+            System.err.println("Error: --conllu, --xml-dir and --output are required");
+            return;
+        }
+        ArticleCorpusBuilder.Report report =
+                new ArticleCorpusBuilder(Paths.get(xmlDir)).build(Paths.get(conllu), Paths.get(output));
+        System.out.printf("Articles: %d, matched to JATS: %d, without JATS: %d, JATS without article: %d%n",
+                report.articles(), report.matched(), report.unmatchedTitles().size(), report.unusedXml().size());
     }
 
     private static void handleBlackLabIndexCommand(String[] args) throws IOException {

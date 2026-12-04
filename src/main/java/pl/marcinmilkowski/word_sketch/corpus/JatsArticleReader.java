@@ -50,6 +50,7 @@ public final class JatsArticleReader {
                 year(root),
                 category(root),
                 specialty(root),
+                abstractText(root),
                 headings(root));
     }
 
@@ -70,6 +71,16 @@ public final class JatsArticleReader {
             if (!s.isEmpty()) return s;
         }
         return "";
+    }
+
+    private static String abstractText(Element root) {
+        NodeList abstracts = root.getElementsByTagName("abstract");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < abstracts.getLength(); i++) {
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(text((Element) abstracts.item(i)));
+        }
+        return sb.toString();
     }
 
     private static String year(Element root) {
