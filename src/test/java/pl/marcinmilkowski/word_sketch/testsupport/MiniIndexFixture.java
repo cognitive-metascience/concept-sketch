@@ -9,9 +9,10 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 /**
- * Builds a BlackLab index from the hand-checked CoNLL-U fixture in
- * {@code src/test/resources/fixtures/mini-corpus/} (three documents, twelve sentences,
- * 108 tokens; expected counts are listed in that directory's README).
+ * Builds BlackLab indexes from the CoNLL-U fixtures under {@code src/test/resources/fixtures/}:
+ * {@code mini-corpus} (three documents, twelve sentences, 108 tokens; expected counts are
+ * listed in that directory's README) and {@code article-corpus} (two articles whose sentences
+ * carry section and metadata comments, as written by the article converter).
  *
  * <p>The index is built with the project's own {@link BlackLabConllUIndexer} and the
  * {@code conllu-deps} format from the project root, so tests exercise the same path as
@@ -26,11 +27,16 @@ public final class MiniIndexFixture {
 
     private MiniIndexFixture() {}
 
-    /** Directory holding the fixture CoNLL-U files. */
+    /** Directory holding the mini-corpus fixture. */
     public static Path corpusDir() {
-        URL url = MiniIndexFixture.class.getResource("/fixtures/mini-corpus");
+        return fixtureDir("mini-corpus");
+    }
+
+    /** Directory holding the named fixture under {@code fixtures/}. */
+    public static Path fixtureDir(String name) {
+        URL url = MiniIndexFixture.class.getResource("/fixtures/" + name);
         if (url == null) {
-            throw new IllegalStateException("fixtures/mini-corpus not found on the test classpath");
+            throw new IllegalStateException("fixtures/" + name + " not found on the test classpath");
         }
         try {
             return Paths.get(url.toURI());
@@ -39,13 +45,18 @@ public final class MiniIndexFixture {
         }
     }
 
-    /** Indexes every {@code .conllu} file of the fixture into {@code indexDir}. */
+    /** Indexes every {@code .conllu} file of the mini-corpus into {@code indexDir}. */
     public static Built build(Path indexDir) throws IOException {
+        return build(indexDir, corpusDir());
+    }
+
+    /** Indexes every {@code .conllu} file of {@code corpus} into {@code indexDir}. */
+    public static Built build(Path indexDir, Path corpus) throws IOException {
         String formatDir = Paths.get(System.getProperty("user.dir")).toString();
         BlackLabConllUIndexer indexer =
                 new BlackLabConllUIndexer(indexDir.toString(), FORMAT_NAME, formatDir);
         try {
-            indexer.indexFile(corpusDir().toString());
+            indexer.indexFile(corpus.toString());
         } finally {
             indexer.close(); // commits; counts are final only after this
         }
