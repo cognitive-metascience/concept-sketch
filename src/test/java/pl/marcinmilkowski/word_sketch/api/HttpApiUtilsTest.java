@@ -135,4 +135,41 @@ class HttpApiUtilsTest {
         String result = HttpApiUtils.sanitizeHeaderFilename("théorie.csv");
         assertEquals("théorie.csv", result, "Non-ASCII characters should be preserved");
     }
+
+    private static String allowedOriginFor(String origin) throws Exception {
+        MockExchangeFactory.MockExchange ex = new MockExchangeFactory.MockExchange("http://localhost/x");
+        if (origin != null) ex.getRequestHeaders().set("Origin", origin);
+        HttpApiUtils.sendJsonResponse(ex, Map.of("status", "ok"));
+        return ex.getResponseHeaders().getFirst("Access-Control-Allow-Origin");
+    }
+
+    @Test
+    @DisplayName("CORS: any loopback origin (localhost, 127.0.0.1, [::1], any port) is echoed back")
+    void cors_loopbackOriginsEchoed() throws Exception {
+        for (String origin : java.util.List.of("http://localhost:3000", "http://127.0.0.1:3000",
+                "http://127.0.0.1:5500", "http://localhost", "http://[::1]:8000", "https://localhost:8443")) {
+            assertEquals(origin, allowedOriginFor(origin), origin);
+        }
+    }
+
+    @Test
+    @DisplayName("CORS: foreign, lookalike and opaque origins get the default, not an echo")
+    void cors_foreignOriginsNotEchoed() throws Exception {
+        for (String origin : java.util.List.of("https://evil.example", "http://localhost.evil.example",
+                "http://127.0.0.1.nip.io", "null")) {
+            assertEquals("http://localhost:3000", allowedOriginFor(origin), origin);
+        }
+        assertEquals("http://localhost:3000", allowedOriginFor(null));
+    }
+
+    @Test
+    @DisplayName("CORS: an explicit cors.allow.origin property overrides the loopback rule")
+    void cors_propertyOverrides() throws Exception {
+        System.setProperty("cors.allow.origin", "https://app.example.org");
+        try {
+            assertEquals("https://app.example.org", allowedOriginFor("http://127.0.0.1:3000"));
+        } finally {
+            System.clearProperty("cors.allow.origin");
+        }
+    }
 }
