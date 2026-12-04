@@ -44,20 +44,6 @@ public interface QueryExecutor extends CollocateQueryPort, SketchQueryPort, Clos
                                              double minLogDice, int maxResults) throws IOException;
 
     /**
-     * Execute a general CQL query and return raw concordance results.
-     * Does not compute logDice or extract collocates — use {@link CollocateQueryPort#executeBcqlQuery} for that.
-     *
-     * @implNote Uses the CQL parser ({@code ContextualQueryLanguageParser}); no headword scoring.
-     *           Returns token windows matching the pattern without ranked collocation data.
-     *
-     * @param cqlPattern  CQL pattern string
-     * @param maxResults  Maximum number of concordance results
-     * @return Concordance results in hit order
-     * @throws IOException if index access fails
-     */
-    @NonNull List<ConcordanceResult> executeCqlQuery(@NonNull String cqlPattern, int maxResults) throws IOException;
-
-    /**
      * Get the total frequency of a lemma in the corpus.
      *
      * @param lemma  The lemma to look up

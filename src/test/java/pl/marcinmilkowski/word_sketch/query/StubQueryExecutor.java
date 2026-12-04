@@ -45,12 +45,6 @@ public class StubQueryExecutor implements QueryExecutor {
     }
 
     @Override
-    public List<ConcordanceResult> executeCqlQuery(
-            String cqlPattern, int maxResults) throws IOException {
-        return Collections.emptyList();
-    }
-
-    @Override
     public List<CollocateResult> executeBcqlQuery(
             String bcqlPattern, int maxResults) throws IOException {
         return Collections.emptyList();

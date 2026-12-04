@@ -6,15 +6,9 @@ import nl.inl.blacklab.resultproperty.HitPropertyMultiple;
 import nl.inl.blacklab.resultproperty.PropertyValue;
 import nl.inl.blacklab.search.BlackLab;
 import nl.inl.blacklab.search.BlackLabIndex;
-import nl.inl.blacklab.search.Concordance;
-import nl.inl.blacklab.search.ConcordanceType;
 import nl.inl.blacklab.search.indexmetadata.Annotation;
 import nl.inl.blacklab.search.indexmetadata.MatchSensitivity;
-import nl.inl.blacklab.search.lucene.BLSpanQuery;
 import nl.inl.blacklab.search.lucene.RelationInfo;
-import nl.inl.blacklab.search.results.hitresults.Concordances;
-import nl.inl.blacklab.search.results.hitresults.ContextSize;
-import nl.inl.blacklab.search.results.hits.Hit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,20 +16,13 @@ import org.slf4j.LoggerFactory;
 import pl.marcinmilkowski.word_sketch.model.sketch.*;
 import nl.inl.blacklab.search.results.hitresults.HitGroup;
 import nl.inl.blacklab.search.results.hitresults.HitGroups;
-import nl.inl.blacklab.search.results.hits.Hits;
-import nl.inl.blacklab.search.textpattern.TextPattern;
-import nl.inl.blacklab.search.textpattern.CompleteQuery;
-import nl.inl.blacklab.plugins.param.PluginParams;
-import nl.inl.blacklab.queryParser.contextql.ContextualQueryLanguageParser;
 import nl.inl.blacklab.exceptions.ErrorOpeningIndex;
-import nl.inl.blacklab.exceptions.InvalidQuery;
 
+import pl.marcinmilkowski.word_sketch.utils.BcqlLabels;
 import pl.marcinmilkowski.word_sketch.utils.CqlUtils;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -145,48 +132,6 @@ public class BlackLabQueryExecutor implements QueryExecutor {
     }
 
     @Override
-    public List<ConcordanceResult> executeCqlQuery(String cqlPattern, int maxResults) throws IOException {
-        try {
-            CompleteQuery cq = ContextualQueryLanguageParser.parse(blackLabIndex, PluginParams.NONE, cqlPattern);
-            TextPattern tp = cq.pattern();
-            if (tp == null) {
-                return Collections.emptyList();
-            }
-            BLSpanQuery query = tp.toQuery(blackLabIndex, blackLabIndex.mainAnnotatedField().name());
-            Hits hits = blackLabIndex.find(query).getHits();
-
-            List<ConcordanceResult> results = new ArrayList<>();
-            Concordances concordances = hits.concordances(ContextSize.get(5, 5, Integer.MAX_VALUE), ConcordanceType.FORWARD_INDEX);
-
-            for (int i = 0; i < Math.min(hits.size(), maxResults); i++) {
-                Hit hit = hits.get(i);
-                Concordance conc = concordances.get(hit);
-                String[] parts;
-                try {
-                    parts = BlackLabSnippetParser.safeParts(conc);
-                } catch (IllegalArgumentException e) {
-                    logger.debug("Skipping hit with malformed concordance: {}", e.getMessage());
-                    continue;
-                }
-                String snippet = parts[0] + parts[1] + parts[2];
-
-                results.add(new ConcordanceHit(
-                    snippet, hit.start(), hit.end(), String.valueOf(hit.doc())));
-            }
-
-            return results;
-
-        } catch (InvalidQuery e) {
-            throw new IllegalArgumentException("CQL parse error: " + e.getMessage(), e);
-        } catch (RuntimeException e) {
-            // BlackLab's search() can throw undocumented RuntimeExceptions on index corruption
-            // or internal state errors; no more-specific public exception type is available.
-            // NullPointerExceptions (programming bugs) propagate naturally from here.
-            throw new IOException("Unexpected error executing CQL query: " + e.getMessage(), e);
-        }
-    }
-
-    @Override
     public List<CollocateResult> executeBcqlQuery(String bcqlPattern, int maxResults) throws IOException {
         return collocateQueryHelper.executeBcqlQuery(bcqlPattern, maxResults);
     }
@@ -221,24 +166,11 @@ public class BlackLabQueryExecutor implements QueryExecutor {
                 "executeDependencyPattern: lemma must not be null or empty");
         }
 
-        String bcql = headPosConstraint != null
-            ? String.format("[lemma=\"%s\" & xpos=\"%s\"] -%s-> _",
-                            CqlUtils.escapeForRegex(lemma.toLowerCase()), headPosConstraint, deprel)
-            : String.format("\"%s\" -%s-> _", CqlUtils.escapeForRegex(lemma.toLowerCase()), deprel);
-        return queryAndRankDepCollocates(bcql, lemma, minLogDice, maxResults);
-    }
-
-    private List<WordSketchResult> queryAndRankDepCollocates(
-            String bcql, String lemma, double minLogDice, int maxResults) throws IOException {
-        CollocateQueryHelper.CollocateSearch collocateSearch =
-            executeStoredHitTextCollocateSearch(lemma, bcql);
-        long headwordFreq = collocateSearch.headwordFreq();
-        HitGroups groups = collocateSearch.groups();
-
-        CollocateHitStats stats = collectFrequenciesAndPosFromGroups(groups,
-            BlackLabSnippetParser::extractLemmaWithFallback);
-
-        return collocateQueryHelper.buildAndRankCollocates(stats.freqMap(), headwordFreq, minLogDice, maxResults, stats.lemmaPosMap());
+        String head = headPosConstraint != null
+            ? String.format("[lemma=\"%s\" & xpos=\"%s\"]",
+                            CqlUtils.escapeForRegex(lemma.toLowerCase()), headPosConstraint)
+            : String.format("[lemma=\"%s\"]", CqlUtils.escapeForRegex(lemma.toLowerCase()));
+        return executeSurfaceCollocations("1:" + head + " -" + deprel + "-> 2:[]", minLogDice, maxResults);
     }
 
     /** Holds the frequency and POS maps produced by {@link #collectFrequenciesAndPosFromGroups}. */
@@ -272,24 +204,12 @@ public class BlackLabQueryExecutor implements QueryExecutor {
      * (lemma or lemma+xpos) rather than full hit text.
      */
     private CollocateHitStats collectFrequenciesAndPosFromPropertyGroups(HitGroups groups) {
-        return collectFrequenciesAndPosFromPropertyGroups(groups, null);
-    }
-
-    /**
-     * As {@link #collectFrequenciesAndPosFromPropertyGroups(HitGroups)}, but when
-     * {@code collocatePos} is non-null, keeps only groups whose collocate xpos fully matches it
-     * (case-insensitive). Used with {@link #liftArcTargetPosConstraint(String)}.
-     */
-    private CollocateHitStats collectFrequenciesAndPosFromPropertyGroups(
-            HitGroups groups, java.util.regex.@Nullable Pattern collocatePos) {
         Map<String, Long> freqMap = new LinkedHashMap<>();
         Map<String, String> lemmaPosMap = new HashMap<>();
         for (HitGroup group : groups) {
             ParsedGroupIdentity parsed = parseGroupedCollocateIdentity(group.identity());
             String lemma = parsed.lemma();
             if (lemma == null || lemma.isBlank()) continue;
-            if (collocatePos != null
-                    && (parsed.pos() == null || !collocatePos.matcher(parsed.pos()).matches())) continue;
             String key = lemma.toLowerCase();
             freqMap.merge(key, group.size(), Long::sum);
             String pos = parsed.pos();
@@ -298,32 +218,6 @@ public class BlackLabQueryExecutor implements QueryExecutor {
             }
         }
         return new CollocateHitStats(freqMap, lemmaPosMap);
-    }
-
-    /** Arc whose target is the collocate (label 2) constrained only by an xpos regex. */
-    private static final java.util.regex.Pattern ARC_TARGET_XPOS = java.util.regex.Pattern.compile(
-            "(-[A-Za-z][A-Za-z_:]*->\\s*)2:\\[\\s*xpos\\s*=\\s*\"([^\"]*)\"\\s*\\]");
-
-    /** Pattern to run plus the collocate xpos regex lifted out of it (null when nothing was lifted). */
-    record ArcTargetRewrite(String pattern, java.util.regex.@Nullable Pattern collocatePos) {}
-
-    /**
-     * BlackLab 4.0.0 and 4.1.1 lose most matches of a relation query when the arc's
-     * <em>target</em> has a dense token constraint: {@code [lemma="hypothesis"] -amod-> [xpos="JJ.*"]}
-     * finds 86 of 433 arcs on a 30-chunk sample (checked against the CoNLL-U), while
-     * {@code -amod-> []} and lemma-constrained targets such as {@code -amod-> [lemma="null"]} are
-     * exact. Constraints on the source are unaffected.
-     *
-     * <p>This rewrites {@code -rel-> 2:[xpos="RE"]} to {@code -rel-> 2:[]} and returns {@code RE}
-     * so the caller can filter the collocate groups (grouped by lemma+xpos of capture 2) instead.
-     * Patterns without such an arc are returned unchanged with a null filter.</p>
-     */
-    static ArcTargetRewrite liftArcTargetPosConstraint(String bcql) {
-        java.util.regex.Matcher m = ARC_TARGET_XPOS.matcher(bcql);
-        if (!m.find()) return new ArcTargetRewrite(bcql, null);
-        String rewritten = bcql.substring(0, m.start()) + m.group(1) + "2:[]" + bcql.substring(m.end());
-        return new ArcTargetRewrite(rewritten,
-                java.util.regex.Pattern.compile(m.group(2), java.util.regex.Pattern.CASE_INSENSITIVE));
     }
 
     static ParsedGroupIdentity parseGroupedCollocateIdentity(PropertyValue identity) {
@@ -384,24 +278,13 @@ public class BlackLabQueryExecutor implements QueryExecutor {
 
         CollocateQueryHelper.CollocateSearch collocateSearch;
         HitProperty effectiveGroupBy = groupBy;
-        java.util.regex.@Nullable Pattern collocatePosFilter = null;
         if (groupBy != null) {
-            // Work around BlackLab 4.x dropping relation matches whose target carries a dense
-            // token constraint (see liftArcTargetPosConstraint). Only possible when the groups
-            // carry the collocate xpos, i.e. groupBy is the lemma+xpos HitPropertyMultiple.
-            String searchPattern = bcqlPattern;
-            if (groupBy instanceof HitPropertyMultiple) {
-                ArcTargetRewrite rewrite = liftArcTargetPosConstraint(bcqlPattern);
-                searchPattern = rewrite.pattern();
-                collocatePosFilter = rewrite.collocatePos();
-            }
             try {
-                collocateSearch = collocateQueryHelper.executeCollocateSearch(lemma, searchPattern, groupBy, false);
+                collocateSearch = collocateQueryHelper.executeCollocateSearch(lemma, bcqlPattern, groupBy, false);
             } catch (IllegalArgumentException e) {
-                collocatePosFilter = null;
-                // Capture group '2' not registered for this pattern (e.g. POS tag absent from
-                // index vocabulary causing an empty query with no registered match infos).
-                // Fall back to full-hit-text grouping with identity-based collocate extraction.
+                // Capture group not registered for this pattern (e.g. a POS tag absent from the
+                // index vocabulary yields an empty query without match infos). Fall back to
+                // full-hit-text grouping with identity-based collocate extraction.
                 logger.debug("Capture group grouping unavailable for pattern '{}', falling back: {}",
                         bcqlPattern, e.getMessage());
                 effectiveGroupBy = null;
@@ -414,7 +297,7 @@ public class BlackLabQueryExecutor implements QueryExecutor {
         HitGroups groups = collocateSearch.groups();
 
         CollocateHitStats stats = effectiveGroupBy != null
-                ? collectFrequenciesAndPosFromPropertyGroups(groups, collocatePosFilter)
+                ? collectFrequenciesAndPosFromPropertyGroups(groups)
                 : collectFrequenciesAndPosFromGroups(groups,
                         identity -> extractCollocateFromIdentity(identity, collocateLabelIndex));
 
@@ -432,7 +315,7 @@ public class BlackLabQueryExecutor implements QueryExecutor {
                 blackLabIndex,
                 lemmaAnnotation,
                 MatchSensitivity.INSENSITIVE,
-                "2",
+                BcqlLabels.COLLOCATE,
                 RelationInfo.SpanMode.FULL_SPAN);
 
         Annotation xposAnnotation = blackLabIndex.mainAnnotatedField().annotation("xpos");
@@ -444,7 +327,7 @@ public class BlackLabQueryExecutor implements QueryExecutor {
                 blackLabIndex,
                 xposAnnotation,
                 MatchSensitivity.SENSITIVE,
-                "2",
+                BcqlLabels.COLLOCATE,
                 RelationInfo.SpanMode.FULL_SPAN);
         return new HitPropertyMultiple(lemmaCapture, xposCapture);
     }

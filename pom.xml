@@ -6,7 +6,7 @@
 
     <groupId>pl.marcinmilkowski</groupId>
     <artifactId>concept-sketch</artifactId>
-    <version>1.6.0</version>
+    <version>2.0.0-SNAPSHOT</version>
     <packaging>jar</packaging>
 
     <name>ConceptSketch</name>
@@ -186,6 +186,10 @@
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                                     <mainClass>pl.marcinmilkowski.word_sketch.Main</mainClass>
+                                    <manifestEntries>
+                                        <!-- Lucene 9 keeps its Java 21 MMap provider under META-INF/versions -->
+                                        <Multi-Release>true</Multi-Release>
+                                    </manifestEntries>
                                 </transformer>
                                 <!-- Merge Lucene SPI service files for codecs -->
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>

@@ -43,60 +43,38 @@ class CollocateQueryHelperTest {
         };
     }
 
-    // ── extractCollocateLemma ─────────────────────────────────────────────────
+    // ── extractLastLemma ─────────────────────────────────────────────────
 
     @Test
-    @DisplayName("extractCollocateLemma: returns last lemma attribute from match XML")
-    void extractCollocateLemma_returnsLastLemma() {
+    @DisplayName("extractLastLemma: returns last lemma attribute from match XML")
+    void extractLastLemma_returnsLastLemma() {
         String xml = "<w lemma=\"theory\" xpos=\"NN\"/><w lemma=\"be\" xpos=\"VBZ\"/><w lemma=\"correct\" xpos=\"JJ\"/>";
-        assertEquals("correct", CollocateQueryHelper.extractCollocateLemma(xml, 0));
+        assertEquals("correct", BlackLabSnippetParser.extractLastLemma(xml));
     }
 
     @Test
-    @DisplayName("extractCollocateLemma: single token XML returns its lemma")
-    void extractCollocateLemma_singleToken() {
+    @DisplayName("extractLastLemma: single token XML returns its lemma")
+    void extractLastLemma_singleToken() {
         String xml = "<w lemma=\"house\" xpos=\"NN\"/>";
-        assertEquals("house", CollocateQueryHelper.extractCollocateLemma(xml, 0));
+        assertEquals("house", BlackLabSnippetParser.extractLastLemma(xml));
     }
 
     @Test
-    @DisplayName("extractCollocateLemma: null XML returns null")
-    void extractCollocateLemma_nullXml() {
-        assertNull(CollocateQueryHelper.extractCollocateLemma(null, 0));
+    @DisplayName("extractLastLemma: null XML returns null")
+    void extractLastLemma_nullXml() {
+        assertNull(BlackLabSnippetParser.extractLastLemma(null));
     }
 
     @Test
-    @DisplayName("extractCollocateLemma: empty XML returns null")
-    void extractCollocateLemma_emptyXml() {
-        assertNull(CollocateQueryHelper.extractCollocateLemma("", 0));
+    @DisplayName("extractLastLemma: empty XML returns null")
+    void extractLastLemma_emptyXml() {
+        assertNull(BlackLabSnippetParser.extractLastLemma(""));
     }
 
     @Test
-    @DisplayName("extractCollocateLemma: XML with no lemma attribute returns null")
-    void extractCollocateLemma_noLemma() {
-        assertNull(CollocateQueryHelper.extractCollocateLemma("<w xpos=\"NN\"/>", 0));
-    }
-
-    // ── extractCollocateLemma with positional extraction ──────────────────────
-
-    @Test
-    @DisplayName("extractCollocateLemma: collocatePos > 0 extracts by position")
-    void extractCollocateLemma_byPosition() {
-        String xml = "<w lemma=\"theory\" xpos=\"NN\"/><w lemma=\"be\" xpos=\"VBZ\"/><w lemma=\"correct\" xpos=\"JJ\"/>";
-        // Position 1 → first lemma
-        assertEquals("theory", CollocateQueryHelper.extractCollocateLemma(xml, 1));
-        // Position 2 → second lemma
-        assertEquals("be", CollocateQueryHelper.extractCollocateLemma(xml, 2));
-        // Position 3 → third lemma
-        assertEquals("correct", CollocateQueryHelper.extractCollocateLemma(xml, 3));
-    }
-
-    @Test
-    @DisplayName("extractCollocateLemma: out-of-range position falls back to last lemma")
-    void extractCollocateLemma_outOfRangeFallsBackToLast() {
-        String xml = "<w lemma=\"house\" xpos=\"NN\"/>";
-        // Position 5 is out of range; falls back to last lemma
-        assertEquals("house", CollocateQueryHelper.extractCollocateLemma(xml, 5));
+    @DisplayName("extractLastLemma: XML with no lemma attribute returns null")
+    void extractLastLemma_noLemma() {
+        assertNull(BlackLabSnippetParser.extractLastLemma("<w xpos=\"NN\"/>"));
     }
 
     // ── buildAndRankCollocates ────────────────────────────────────────────────

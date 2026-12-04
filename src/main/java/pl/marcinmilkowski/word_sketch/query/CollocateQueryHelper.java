@@ -5,11 +5,14 @@ import org.slf4j.LoggerFactory;
 import nl.inl.blacklab.exceptions.InvalidQuery;
 import nl.inl.blacklab.queryParser.corpusql.BcqlQueryLanguageParser;
 import nl.inl.blacklab.resultproperty.HitProperty;
+import nl.inl.blacklab.resultproperty.HitPropertyCaptureGroup;
 import nl.inl.blacklab.resultproperty.HitPropertyHitText;
 
 import pl.marcinmilkowski.word_sketch.model.sketch.*;
-import nl.inl.blacklab.search.BlackLabIndex;import nl.inl.blacklab.search.ConcordanceType;
+import nl.inl.blacklab.search.BlackLabIndex;
+import nl.inl.blacklab.search.ConcordanceType;
 import nl.inl.blacklab.search.lucene.BLSpanQuery;
+import nl.inl.blacklab.search.lucene.RelationInfo;
 import nl.inl.blacklab.search.indexmetadata.AnnotatedField;
 import nl.inl.blacklab.search.indexmetadata.Annotation;
 import nl.inl.blacklab.search.indexmetadata.AnnotationSensitivity;
@@ -18,7 +21,6 @@ import nl.inl.blacklab.search.Concordance;
 import nl.inl.blacklab.search.results.hitresults.Concordances;
 import nl.inl.blacklab.search.results.hitresults.ContextSize;
 import nl.inl.blacklab.search.results.hits.Hit;
-import nl.inl.blacklab.search.results.hitresults.HitGroup;
 import nl.inl.blacklab.search.results.hitresults.HitGroupScorer;
 import nl.inl.blacklab.search.results.hitresults.HitGroups;
 import nl.inl.blacklab.search.results.hitresults.HitResults;
@@ -29,6 +31,7 @@ import nl.inl.blacklab.search.textpattern.CompleteQuery;
 import nl.inl.blacklab.search.textpattern.TextPattern;
 import nl.inl.blacklab.searches.SearchHits;
 
+import pl.marcinmilkowski.word_sketch.utils.BcqlLabels;
 import pl.marcinmilkowski.word_sketch.utils.LogDiceUtils;
 import pl.marcinmilkowski.word_sketch.utils.CqlUtils;
 
@@ -197,7 +200,7 @@ class CollocateQueryHelper {
         assertIndexAvailable();
         try {
             BlackLabIndex idx = this.index;
-            TextPattern pattern = BcqlQueryLanguageParser.parseQuery(bcqlPattern);
+            TextPattern pattern = parse(bcqlPattern);
             long headwordFreq = getTotalFrequency(lemma);
             SearchHits searchHits = idx.search().find(new CompleteQuery(pattern));
             HitGroups groups = withStoredHits
@@ -313,7 +316,7 @@ class CollocateQueryHelper {
         assertIndexAvailable();
         try {
             BlackLabIndex idx = this.index;
-            TextPattern pattern = BcqlQueryLanguageParser.parseQuery(bcqlPattern);
+            TextPattern pattern = parse(bcqlPattern);
             BLSpanQuery query = pattern.toQuery(idx, idx.mainAnnotatedField().name());
             HitResults hitResults = idx.find(query);
             Hits hits = hitResults.getHits();
@@ -324,8 +327,10 @@ class CollocateQueryHelper {
 
             if (clampedFetch == 0) return new BcqlPage(total, offset, fetchSize, List.of());
 
-            int collocatePos = CqlUtils.findLabelTokenIndex(bcqlPattern, 2);
-            Hits window = hitResults.window((long) offset, (long) (offset + clampedFetch)).getHits();
+            Hits window = hitResults.window(offset, clampedFetch).getHits();
+            HitProperty collocateCapture = CqlUtils.findLabelTokenIndex(bcqlPattern, 2) >= 0
+                    ? collocateLemmaCapture(idx).copyWith(window)
+                    : null;
             Concordances concordances = window.concordances(
                     ContextSize.get(60, 60, Integer.MAX_VALUE), ConcordanceType.FORWARD_INDEX);
 
@@ -343,7 +348,9 @@ class CollocateQueryHelper {
                 String matchText = BlackLabSnippetParser.extractPlainTextFromXml(matchXml);
                 String rightText = BlackLabSnippetParser.extractPlainTextFromXml(
                         BlackLabSnippetParser.trimRightXmlAtSentence(rightXml));
-                String collocateLemma = extractCollocateLemma(matchXml, collocatePos);
+                String collocateLemma = collocateCapture != null
+                        ? collocateCapture.get(i).toString()
+                        : BlackLabSnippetParser.extractLastLemma(matchXml);
                 String trimmedLeft  = BlackLabSnippetParser.trimLeftAtSentenceBoundary(leftText);
                 String trimmedRight = BlackLabSnippetParser.trimRightAtSentenceBoundary(rightText);
                 String plainLeft  = BlackLabSnippetParser.detokenize(trimmedLeft);
@@ -363,14 +370,22 @@ class CollocateQueryHelper {
     }
 
     /**
-     * Extract collocate lemma from match XML using the labeled position.
-     * Falls back to the last lemma in the match XML when no labeled position is available.
+     * Parses a BCQL pattern written in the grammar's label convention ({@code 1:} headword,
+     * {@code 2:} collocate). This is the only place patterns are handed to BlackLab.
      */
-    static @Nullable String extractCollocateLemma(String matchXml, int collocatePos) {
-        if (collocatePos > 0) {
-            String extracted = BlackLabSnippetParser.extractCollocateFromXmlByPosition(matchXml, collocatePos);
-            if (extracted != null && !extracted.isEmpty()) return extracted;
-        }
-        return BlackLabSnippetParser.extractLastLemma(matchXml);
+    static TextPattern parse(String bcqlPattern) throws InvalidQuery {
+        return BcqlQueryLanguageParser.parseQuery(BcqlLabels.toBlackLab(bcqlPattern));
+    }
+
+    /**
+     * Lemma of the collocate capture ({@code 2:}) of each hit. Read from the match info, so it
+     * is right for relation queries too, where the hit span covers the arc source only.
+     */
+    static HitProperty collocateLemmaCapture(BlackLabIndex idx) {
+        return new HitPropertyCaptureGroup(idx,
+                idx.mainAnnotatedField().annotation("lemma"),
+                MatchSensitivity.INSENSITIVE,
+                BcqlLabels.COLLOCATE,
+                RelationInfo.SpanMode.FULL_SPAN);
     }
 }
