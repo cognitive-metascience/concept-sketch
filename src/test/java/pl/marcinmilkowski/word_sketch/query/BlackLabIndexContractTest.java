@@ -100,6 +100,9 @@ class BlackLabIndexContractTest {
             assertTrue(xml.contains("lemma=\"heuristic\""), xml);
             assertTrue(xml.contains("xpos=\"nn\""), xml);
             assertTrue(xml.contains("deprel=\"obl\""), xml);
+            // head and token id are forward-indexed so phrases can be rebuilt from the tree
+            assertTrue(xml.contains("wordnum=\"8\""), xml);
+            assertTrue(xml.contains("head=\"5\""), xml);
         }
 
         @Test

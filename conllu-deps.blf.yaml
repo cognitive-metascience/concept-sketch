@@ -1,5 +1,6 @@
 # CoNLL-U with dependency relations indexed as BlackLab relations (class "dep")
 # and sentences as <s> spans. Uses BlackLab's native CoNLL-U reader.
+# wordnum and head are forward-indexed so phrases can be rebuilt from the tree.
 displayName: CoNLL-U with dependency relations
 description: CoNLL-U; heads/deprels indexed as relations (dep), sentences as s spans
 fileType: conll-u
@@ -31,7 +32,6 @@ annotatedFields:
         displayName: Token ID
         valuePath: 1
         sensitivity: insensitive
-        forwardIndex: false
       - name: feats
         displayName: Features
         valuePath: 6
@@ -41,7 +41,6 @@ annotatedFields:
         displayName: Head
         valuePath: 7
         sensitivity: insensitive
-        forwardIndex: false
       - name: deps
         displayName: Enhanced deps
         valuePath: 9
