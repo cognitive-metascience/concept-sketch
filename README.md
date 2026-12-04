@@ -241,13 +241,38 @@ The TSV has the columns `term`, `length`, `frequency`, `documents`, `cValue`, `d
 
 ![Screenshot of the main screen](screenshot1.png)
 
-The collocates of a relation can be drawn as a radial plot: the strongest collocates sit nearest
-the centre, and the rest follow outwards in rank order along a spiral. The plot below shows the
-predicative adjectives of *model* (*the model is significant / able / fit / good / useful …*) in
-the Frontiers corpus. Plots can be downloaded as SVG and are also available from
-`POST /api/visual/radial`.
+The Terms tab, listing two-word terms from the Frontiers corpus:
+
+![Screenshot of the Terms tab](terms.jpeg)
+
+### Radial plots
+
+The collocates of any relation can be drawn as a radial plot. The collocates are ranked by score
+and laid out along a spiral, so the strongest sit nearest the centre. Circle size and depth of
+colour follow the score within the range of the plotted collocates, which keeps the differences
+visible even when the scores are close. The plot shows its title, the relation and a legend that
+names the measure and its range, so a downloaded SVG can be read on its own.
+
+The plot below shows the predicative adjectives of *model* (*the model is significant / able /
+fit / good / useful …*) in the Frontiers corpus:
 
 ![Radial plot of predicative adjectives of "model"](radial-plot.svg)
+
+The Semantic Field Explorer also draws comparison plots for two nouns. Each adjective is placed by
+the difference between its logDice with the two nouns and coloured by which noun it goes with
+more. The legend names both nouns.
+
+Plots show up to 40 collocates, and the dialog sets how many. They are also available as
+`POST /api/visual/radial`, with this body:
+
+```json
+{"center": "model", "items": [{"label": "significant", "score": 5.2}],
+ "title": "…", "subtitle": "…", "scoreLabel": "logDice",
+ "mode": "signed", "positiveLabel": "more with theory", "negativeLabel": "more with model"}
+```
+
+All fields except `center` and `items` are optional. `mode`, `positiveLabel` and `negativeLabel`
+apply to comparison plots only.
 
 The Semantic Field Explorer:
 
