@@ -167,16 +167,16 @@ class BlackLabIntegrationTest {
     }
 
     @Test
-    @DisplayName("extractLastLemma falls back to last lemma when no labeled position")
-    void pipeline_extractLastLemma_fallsBackToLastLemma() {
+    @DisplayName("extractLastLemma returns the last lemma in the match XML")
+    void pipeline_extractLastLemma_returnsLastLemma() {
         String matchXml = "<w lemma=\"house\" xpos=\"NN\"/><w lemma=\"important\" xpos=\"JJ\"/>";
         String collocate = BlackLabSnippetParser.extractLastLemma(matchXml);
         assertEquals("important", collocate,
-                "Should extract last lemma (adjective) from match XML when no position is given");
+                "Should extract the last lemma (adjective) from the match XML");
     }
 
     @Test
-    @DisplayName("snippet → collocate extraction pipeline handles null and empty XML gracefully")
+    @DisplayName("extractLastLemma returns null for null, empty, and lemma-less XML")
     void pipeline_extractLastLemma_nullAndEmptyInputReturnNull() {
         assertNull(BlackLabSnippetParser.extractLastLemma(null),
                 "null XML must return null");

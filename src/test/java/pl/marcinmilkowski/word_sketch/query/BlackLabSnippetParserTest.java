@@ -9,6 +9,40 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("BlackLabSnippetParser")
 class BlackLabSnippetParserTest {
 
+    // ── extractLastLemma ─────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("extractLastLemma: returns last lemma attribute from match XML")
+    void extractLastLemma_returnsLastLemma() {
+        String xml = "<w lemma=\"theory\" xpos=\"NN\"/><w lemma=\"be\" xpos=\"VBZ\"/><w lemma=\"correct\" xpos=\"JJ\"/>";
+        assertEquals("correct", BlackLabSnippetParser.extractLastLemma(xml));
+    }
+
+    @Test
+    @DisplayName("extractLastLemma: single token XML returns its lemma")
+    void extractLastLemma_singleToken() {
+        String xml = "<w lemma=\"house\" xpos=\"NN\"/>";
+        assertEquals("house", BlackLabSnippetParser.extractLastLemma(xml));
+    }
+
+    @Test
+    @DisplayName("extractLastLemma: null XML returns null")
+    void extractLastLemma_nullXml() {
+        assertNull(BlackLabSnippetParser.extractLastLemma(null));
+    }
+
+    @Test
+    @DisplayName("extractLastLemma: empty XML returns null")
+    void extractLastLemma_emptyXml() {
+        assertNull(BlackLabSnippetParser.extractLastLemma(""));
+    }
+
+    @Test
+    @DisplayName("extractLastLemma: XML with no lemma attribute returns null")
+    void extractLastLemma_noLemma() {
+        assertNull(BlackLabSnippetParser.extractLastLemma("<w xpos=\"NN\"/>"));
+    }
+
     // ── extractLemmaFromMatch ─────────────────────────────────────────────────
 
     @Test

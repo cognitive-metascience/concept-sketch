@@ -22,7 +22,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Stream;
 
 /**
  * Indexer for CoNLL-U files using BlackLab.
@@ -36,7 +35,6 @@ public class BlackLabConllUIndexer implements AutoCloseable {
     private static final Logger logger = LoggerFactory.getLogger(BlackLabConllUIndexer.class);
 
     private static final String CONLLU_GLOB = "*.conllu";
-    private static final String TSV_CHUNK_GLOB = "*.tsv";
 
     private final BlackLabIndexWriter indexWriter;
     private final Indexer indexer;
@@ -69,7 +67,7 @@ public class BlackLabConllUIndexer implements AutoCloseable {
      * is not required — the constructor does it internally.
      *
      * @param indexPath  path to the BlackLab index directory (created if absent)
-     * @param formatName name of the BlackLab format to use (e.g. {@code "conllu-sentences"})
+     * @param formatName name of the BlackLab format to use (e.g. {@code "conllu-deps"})
      * @param formatDir  directory containing the {@code .blf.yaml} format definition file
      * @throws IOException if the index directory cannot be created or the index cannot be opened
      */
@@ -120,8 +118,7 @@ public class BlackLabConllUIndexer implements AutoCloseable {
     /**
      * Index a CoNLL-U file or directory path.
      * Both file and directory inputs are supported; directory inputs are recursed automatically
-     * and only files matching {@code *.conllu} (or, if there are none, the {@code *.tsv}
-     * chunks produced by {@link ConlluConverter}) are indexed.
+     * and only files matching {@code *.conllu} are indexed.
      */
     public void indexFile(String conlluPath) throws IOException {
         Path path = Paths.get(conlluPath);
@@ -131,23 +128,8 @@ public class BlackLabConllUIndexer implements AutoCloseable {
         }
 
         IndexSource source = new IndexSourceTypeFile().get(path.toString(), PluginParams.NONE);
-        source.setFileIteratorSettings(new FileIterator.FileIteratorSettings(true, false, globFor(path)));
+        source.setFileIteratorSettings(new FileIterator.FileIteratorSettings(true, false, Files.isDirectory(path) ? CONLLU_GLOB : "*"));
         indexer.index(source, FileConverter.ExtraConverters.NONE);
-    }
-
-    /**
-     * File-name glob for {@code path}: any name for a single file; for a directory,
-     * {@code *.conllu}, or {@code *.tsv} when the directory holds only the tabular chunks
-     * written by {@link ConlluConverter}.
-     */
-    private static String globFor(Path path) throws IOException {
-        if (!Files.isDirectory(path)) {
-            return "*";
-        }
-        try (Stream<Path> files = Files.walk(path)) {
-            boolean hasConllu = files.anyMatch(f -> f.getFileName().toString().endsWith(".conllu"));
-            return hasConllu ? CONLLU_GLOB : TSV_CHUNK_GLOB;
-        }
     }
 
     @Override

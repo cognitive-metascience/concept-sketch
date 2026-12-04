@@ -1,134 +1,103 @@
-# BlackLab 4.0.0 API Notes
+# BlackLab 5.0 API Notes
 
-Reference notes captured during development to replace deleted API-introspection
-test stubs (`FindKwicTest`, `FindKwicTest2`).
+Facts about the BlackLab 5.0.0 API as used by this project (see
+`BlackLabQueryExecutor`, `CollocateQueryHelper`, `BlackLabConllUIndexer`).
+BlackLab 5.0.0 and Lucene 9.11.1 come from Maven Central.
 
----
+## Packages and classes in use
 
-## Concordance API (BlackLab 4.x)
-
-### `Kwic` / `Kwics` are gone
-
-In BlackLab 3.x there were `Kwic` and `Kwics` classes for keyword-in-context
-retrieval. **Both are removed in BlackLab 4.0.0.** Use `Concordance` /
-`Concordances` instead.
-
-| BlackLab 3.x | BlackLab 4.x |
+| Package | Classes |
 |---|---|
-| `hits.kwics(contextSize)` | `hits.concordances(contextSize, ConcordanceType.FORWARD_INDEX)` |
-| `Kwic kwic = kwics.get(hit)` | `Concordance conc = concordances.get(hit)` |
-| `kwic.match(annotation)` → `List<String>` | `conc.parts()` → `String[3]` (XML strings) |
-| `kwic.left(annotation)` | `conc.parts()[0]` |
-| `kwic.right(annotation)` | `conc.parts()[2]` |
+| `nl.inl.blacklab.search` | `BlackLab` (`open`, `openForWriting`), `BlackLabIndex`, `BlackLabIndexWriter`, `Concordance`, `ConcordanceType`, `TermFrequencyList` |
+| `nl.inl.blacklab.search.results.hitresults` | `HitResults`, `HitGroups`, `HitGroup`, `HitGroupScorer`, `Concordances`, `ContextSize` |
+| `nl.inl.blacklab.search.results.hits` | `Hits`, `Hit` |
+| `nl.inl.blacklab.search.results` | `Results` (`NO_LIMIT`) |
+| `nl.inl.blacklab.search.textpattern` | `TextPattern`, `CompleteQuery` |
+| `nl.inl.blacklab.search.lucene` | `BLSpanQuery`, `RelationInfo` |
+| `nl.inl.blacklab.resultproperty` | `HitProperty`, `HitPropertyCaptureGroup`, `HitPropertyHitText`, `HitPropertyMultiple`, `PropertyValue` |
+| `nl.inl.blacklab.searches` | `SearchHits` |
+| `nl.inl.blacklab.queryParser.corpusql` | `BcqlQueryLanguageParser` |
+| `nl.inl.blacklab.index` | `Indexer`, `IndexListener`, `IndexSource`, `IndexSourceTypeFile`, `DocumentFormats` |
 
-### `Concordance.parts()` format
+## Parsing and running queries
 
-```java
-Concordances concordances = hits.concordances(
-    ContextSize.get(60, 60, Integer.MAX_VALUE),
-    ConcordanceType.FORWARD_INDEX
-);
+BCQL is parsed with `BcqlQueryLanguageParser.parseQuery(String)` (throws `InvalidQuery`).
+The project always goes through `CollocateQueryHelper.parse`, which first rewrites the
+grammar labels `1:` / `2:` to `head:` / `coll:` (`BcqlLabels.toBlackLab`), because BCQL
+capture names must start with a letter.
 
-Concordance conc = concordances.get(hit);
-String[] parts = conc.parts();
-// parts[0] = left context XML
-// parts[1] = match XML
-// parts[2] = right context XML
-```
-
-Each part is an XML fragment with `<w>` elements containing per-token attributes,
-e.g.:
-```xml
-<w lemma="theory" upos="NOUN" xpos="NN" deprel="nsubj">Theory</w>
-```
-
-Strip tags to get plain text: `xml.replaceAll("<[^>]+>", "")`.
-
----
-
-## `ContextSize.get()` — Critical Overload Pitfall
-
-BlackLab 4.x has **four** overloads. The two-argument form is a trap:
+Two ways of running a pattern:
 
 ```java
-// WRONG — looks like (left=60, right=60) but is (size=60, maxSnippet=60)
-ContextSize.get(60, 60)
-// → clips entire concordance to 60 tokens total; match + right are empty
+// Paged hits (BCQL endpoint): compile against the main annotated field, then window.
+BLSpanQuery query = pattern.toQuery(index, index.mainAnnotatedField().name());
+HitResults hitResults = index.find(query);
+Hits window = hitResults.window(first, size).getHits();   // first = 0-based offset
+
+// Grouped counts (collocate statistics): group on capture groups.
+SearchHits hits = index.search().find(new CompleteQuery(pattern));
+HitGroups groups = hits.groupStats(groupBy, Results.NO_LIMIT, HitGroupScorer.NONE).execute();
+// groupWithStoredHits(...) instead of groupStats(...) when the hits are needed afterwards
 ```
 
-**Always use the three-argument form:**
+`toQuery(index, field)` takes the field name, not the field object.
+
+## Capture-group grouping for collocates
+
+The collocate lemma (and xpos) is read from the `coll` capture, not from the hit text:
 
 ```java
-// CORRECT
-ContextSize.get(int before, int after, int maxSnippetLength)
-ContextSize.get(60, 60, Integer.MAX_VALUE)
+new HitPropertyCaptureGroup(index, lemmaAnnotation, MatchSensitivity.INSENSITIVE,
+        BcqlLabels.COLLOCATE, RelationInfo.SpanMode.FULL_SPAN);
 ```
 
-Full overload reference:
+Several properties are combined with `HitPropertyMultiple`. For a page of hits,
+`prop.copyWith(window)` binds the property to those hits and `prop.get(i)` gives the value
+for hit `i`.
 
-| Signature | Notes |
-|---|---|
-| `get(int size, int maxSnippetLength)` | before=after=size; avoid — looks like (left,right) |
-| `get(int before, int after, int maxSnippetLength)` | **use this** |
-| `get(int before, int after, boolean includeHit, int maxSnippetLength)` | explicit includeHit |
-| `get(int before, int after, boolean includeHit, String tagName, int maxSnippetLength)` | full form |
+Relation (dependency) queries: a relation hit spans the **source token only** (the arc
+head). The target token is reachable only through a capture, so the collocate must always
+be taken from the `coll` capture with `SpanMode.FULL_SPAN`; reading the hit text would
+return the headword.
 
----
-
-## Relevant imports (BlackLab 4.0.0)
+## Concordances
 
 ```java
-import nl.inl.blacklab.search.BlackLab;
-import nl.inl.blacklab.search.BlackLabIndex;
-import nl.inl.blacklab.search.Concordance;
-import nl.inl.blacklab.search.ConcordanceType;
-import nl.inl.blacklab.search.lucene.BLSpanQuery;
-import nl.inl.blacklab.search.results.*;   // Hits, Hit, Concordances, ContextSize, HitGroups, …
-import nl.inl.blacklab.searches.SearchHits;
-import nl.inl.blacklab.search.textpattern.TextPattern;
-import nl.inl.blacklab.search.textpattern.CompleteQuery;
-import nl.inl.blacklab.queryParser.contextql.ContextualQueryLanguageParser;  // CQL
-import nl.inl.blacklab.queryParser.corpusql.CorpusQueryLanguageParser;       // BCQL
-import nl.inl.blacklab.exceptions.InvalidQuery;
-import nl.inl.blacklab.search.indexmetadata.*;   // AnnotatedField, Annotation, …
-import nl.inl.blacklab.resultproperty.*;          // HitProperty, HitPropertyHitText, …
-import nl.inl.blacklab.search.TermFrequencyList;
+Concordances c = window.concordances(
+        ContextSize.get(60, 60, Integer.MAX_VALUE), ConcordanceType.FORWARD_INDEX);
+String[] parts = c.get(hit).parts();   // [left XML, match XML, right XML]
 ```
 
----
+Always use the three-argument `ContextSize.get(before, after, maxSnippetLength)`; the
+two-argument form is `(size, maxSnippetLength)` and clips the whole snippet.
 
-## Parser choice: CQL vs BCQL
+Each part is XML with `<w lemma=".." xpos=".." ...>` tokens. Sentences are `<s>` spans
+(from the `conllu-deps` format), so a concordance is trimmed to one sentence by keeping text
+after the last `<s>` in the left part and before the first `</s>` in the right part
+(`BlackLabSnippetParser.trimLeftXmlAtSentence` / `trimRightXmlAtSentence`).
 
-| Parser | Class | Use for |
-|---|---|---|
-| CQL (Contextual Query Language) | `ContextualQueryLanguageParser` | `/api/query` endpoint, simple keyword search |
-| BCQL (Corpus Query Language) | `CorpusQueryLanguageParser` | `/api/bcql` endpoint, token-level patterns, dependency queries |
+## Indexing
 
 ```java
-// CQL
-CompleteQuery cq = ContextualQueryLanguageParser.parse(blackLabIndex, cqlPattern);
-TextPattern tp = cq.pattern();
-
-// BCQL
-TextPattern tp = CorpusQueryLanguageParser.parse(bcqlPattern, "lemma");
+DocumentFormats.addConfigFormatsInDirectories(List.of(new File(formatDir)));
+BlackLabIndexWriter writer = BlackLab.openForWriting(indexDir, true, formatName);
+Indexer indexer = Indexer.create(writer, formatName);
+IndexSource source = new IndexSourceTypeFile().get(path, PluginParams.NONE);
+source.setFileIteratorSettings(new FileIterator.FileIteratorSettings(true, false, glob));
+indexer.index(source, FileConverter.ExtraConverters.NONE);
+indexer.close();   // commits segments and writes index metadata
 ```
 
----
+- The format is `conllu-deps.blf.yaml` (BlackLab's native `conll-u` reader): HEAD/DEPREL
+  become dependency relations, sentences become `<s>` spans.
+- `FileIteratorSettings(recurse, processArchives, glob)`: a directory is indexed with
+  glob `*.conllu`, a single file with `*`. One file is one BlackLab document, so large
+  corpora are split first (`ConlluConverter.splitConlluChunks`).
+- `IndexListener.tokensDone` and `fileDone` give the token and document counts; counts are
+  final only after `close()`.
 
-## Sentence boundary tags in the index
+## Shaded jar
 
-The corpus is indexed with `<s>` / `</s>` inline tags marking sentence spans
-(see `conllu-sentences.blf.yaml`). These appear in the raw XML returned by
-`concordance.parts()`:
-
-```
-left:  "… previous sentence.</s> <s>Start of current sentence"
-right: "end of current sentence.</s> <s>Next sentence …"
-```
-
-Use this to trim concordances to a single sentence:
-- **Left**: keep text after the **last** `<s>` open tag → `trimLeftXmlAtSentence()`
-- **Right**: keep text before the **first** `</s>` close tag → `trimRightXmlAtSentence()`
-
-Implementation: `BlackLabQueryExecutor.java`, methods `trimLeftXmlAtSentence` /
-`trimRightXmlAtSentence` (using compiled patterns `XML_SENT_OPEN` / `XML_SENT_CLOSE`).
+BlackLab's Lucene 9.11.1 ships its Java 21 MMap provider under `META-INF/versions/`. The
+shaded jar therefore needs `Multi-Release: true` in its manifest (configured in `pom.xml`
+via the shade plugin's `ManifestResourceTransformer`); without it the provider is not found

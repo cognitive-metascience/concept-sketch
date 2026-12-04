@@ -76,8 +76,6 @@ public class Main {
               blacklab-index --input <file.conllu|chunk-dir> --output <index-dir>
                   Index a CoNLL-U file with BlackLab
                   Options:
-                    --format <name>    conllu-deps (default; dependency arcs indexed
-                                       as relations) or conllu-sentences (legacy, no arcs)
                     --format-dir <dir> Directory with the .blf.yaml files (default: .)
                     --chunk-dir <dir>  Keep chunk files here instead of a temp dir
 
@@ -119,27 +117,19 @@ public class Main {
         String outputPath = getParam(params, "--output", "-o");
         String formatDir = getParam(params, "--format-dir");
         if (formatDir == null) formatDir = ".";
-        // conllu-deps (default): native CoNLL-U reader, dependency arcs indexed as relations.
-        // conllu-sentences: legacy tabular format, deprel only as a token annotation (no arcs).
-        String format = getParam(params, "--format");
-        if (format == null) format = FORMAT_DEPS;
         String chunkDirParam = getParam(params, "--chunk-dir");
 
         if (inputPath == null || outputPath == null) {
             System.err.println("Error: --input and --output are required");
             System.err.println("Usage: blacklab-index --input corpus.conllu --output index-dir/ "
-                + "[--format conllu-deps|conllu-sentences] [--format-dir .] [--chunk-dir dir]");
-            return;
-        }
-        if (!format.equals(FORMAT_DEPS) && !format.equals(FORMAT_SENTENCES)) {
-            System.err.println("Error: --format must be " + FORMAT_DEPS + " or " + FORMAT_SENTENCES);
+                + "[--format-dir .] [--chunk-dir dir]");
             return;
         }
 
         logger.info("=== BlackLab Indexer ===");
         logger.info("Input:      {}", inputPath);
         logger.info("Output:     {}", outputPath);
-        logger.info("Format:     {}", format);
+        logger.info("Format:     {}", FORMAT_DEPS);
         logger.info("Format dir: {}", formatDir);
 
         Path input = Paths.get(inputPath);
@@ -157,14 +147,8 @@ public class Main {
                 chunkDir = Files.createTempDirectory("conllu_chunks_");
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> deleteRecursively(chunkDir)));
             }
-            ConlluConverter.ConversionStats stats;
-            if (format.equals(FORMAT_DEPS)) {
-                logger.info("Step 1/2: Splitting CoNLL-U into chunks (10 000 sentences/file) in {}...", chunkDir);
-                stats = ConlluConverter.splitConlluChunks(input, chunkDir, 10_000);
-            } else {
-                logger.info("Step 1/2: Converting CoNLL-U → WPL chunks (10 000 sentences/file) in {}...", chunkDir);
-                stats = ConlluConverter.convertConlluToWplChunks(input, chunkDir, 10_000);
-            }
+            logger.info("Step 1/2: Splitting CoNLL-U into chunks (10 000 sentences/file) in {}...", chunkDir);
+            ConlluConverter.ConversionStats stats = ConlluConverter.splitConlluChunks(input, chunkDir, 10_000);
             logger.info("  → {} sentences, {} tokens in {} chunk files",
                 stats.sentences(), stats.tokens(), stats.chunks());
             toIndex = chunkDir;
@@ -172,13 +156,12 @@ public class Main {
 
         // Step 2: Index the chunk directory with BlackLab (registers format from formatDir internally)
         logger.info("Step 2/2: Indexing with BlackLab...");
-        try (BlackLabConllUIndexer indexer = new BlackLabConllUIndexer(outputPath, format, formatDir)) {
+        try (BlackLabConllUIndexer indexer = new BlackLabConllUIndexer(outputPath, FORMAT_DEPS, formatDir)) {
             indexer.indexFile(toIndex.toString());
         }
     }
 
     private static final String FORMAT_DEPS = "conllu-deps";
-    private static final String FORMAT_SENTENCES = "conllu-sentences";
 
     private static void deleteRecursively(Path dir) {
         try (var stream = Files.walk(dir)) {
@@ -353,4 +336,4 @@ public class Main {
             throw new AssertionError("unreachable");
         }
     }
-}
+}

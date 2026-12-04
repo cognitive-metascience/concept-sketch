@@ -17,7 +17,7 @@ A high-performance corpus-based collocation analysis tool built on [BlackLab](ht
 
 ### Prerequisites
 
-- Java 17+ (Java 21+ recommended)
+- Java 21
 - Maven 3.6+
 - Python 3 (for web server)
 
@@ -69,8 +69,8 @@ udpipe --tokenize --tag --parse --output=conllu english.udpipe corpus.txt > corp
 Run from the project root, so that `--format-dir .` finds `conllu-deps.blf.yaml`:
 
 ```bash
-java -jar target/concept-sketch-1.6.0-shaded.jar blacklab-index \
-  --input corpus.conllu --output my_index/ --format conllu-deps --format-dir .
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar blacklab-index \
+  --input corpus.conllu --output my_index/ --format-dir .
 ```
 
 The command splits the CoNLL-U file into chunks of 10,000 sentences, each indexed as one
@@ -80,8 +80,7 @@ passed as `--input` instead; `--chunk-dir` keeps the chunks.
 The `conllu-deps` format uses BlackLab's native CoNLL-U reader. It indexes HEAD/DEPREL as
 dependency relations and sentences as `s` spans. The dependency sketches (`/api/sketch/{lemma}/dep`)
 are BCQL arc queries such as `1:[xpos="NN.*"] -amod-> 2:[xpos="JJ.*"]`, so they need an index
-built this way. Indexes built with the legacy `conllu-sentences` format below store `deprel`
-only as a token label: the surface sketches work, but the dependency sketches return nothing.
+built this way.
 
 > **BlackLab bug (4.0.0 and 4.1.1): POS constraints on an arc target.** A relation query whose
 > target has a POS constraint loses most matches. For example,
@@ -92,56 +91,18 @@ only as a token label: the surface sketches work, but the dependency sketches re
 > (`BlackLabQueryExecutor.liftArcTargetPosConstraint`). In the BCQL tab, write the target as `[]`
 > or constrain it by lemma.
 
-#### Legacy alternative — tabular format without arcs
-
-##### Preprocess: add `<s>` sentence markers
-
-BlackLab's tabular parser requires explicit inline tags for sentence boundaries.
-The project ships a script that converts CoNLL-U blank-line sentence boundaries
-into `<s>` / `</s>` inline tags:
-
-```bash
-python scripts/conllu_to_wpl.py corpus.conllu corpus_s.conllu
-```
-
-Move the output file into a dedicated input directory:
-
-```bash
-mkdir input_dir
-mv corpus_s.conllu input_dir/
-```
-
-##### Index with BlackLab
-
-The shaded JAR bundles BlackLab's `IndexTool`. Run it from the project root
-(so `--format-dir .` can find `conllu-sentences.blf.yaml`):
-
-```bash
-java -cp target/concept-sketch-1.6.0-shaded.jar \
-  nl.inl.blacklab.tools.IndexTool create \
-  --format-dir . \
-  my_index/ input_dir/ conllu-sentences
-```
-
-| Argument | Meaning |
-|----------|---------|
-| `--format-dir .` | Directory containing `conllu-sentences.blf.yaml` |
-| `my_index/` | Output index directory (created automatically) |
-| `input_dir/` | Directory with preprocessed `.conllu` files |
-| `conllu-sentences` | Format name (matches the `.blf.yaml` filename) |
-
 ### 3. Start API Server
 
 ```bash
 # Terminal 1
-java -jar target/concept-sketch-1.6.0-shaded.jar server --index my_index/ --port 8080
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar server --index my_index/ --port 8080
 ```
 
 > **CORS configuration**: By default the API allows requests from `http://localhost:3000`.
 > To allow a different origin, pass the `cors.allow.origin` JVM system property:
 > ```bash
 > java -Dcors.allow.origin=https://myapp.example.com \
->      -jar target/concept-sketch-1.6.0-shaded.jar server --index my_index/ --port 8080
+>      -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar server --index my_index/ --port 8080
 > ```
 
 Server startup output:
@@ -207,45 +168,14 @@ curl "http://localhost:8080/api/semantic-field/explore-multi?seeds=theory,model,
 
 #### Prerequisites
 - A corpus in **CoNLL-U format** (columns: ID, FORM, LEMMA, UPOS, XPOS, FEATS, HEAD, DEPREL, DEPS, MISC)
-- The project's `conllu-sentences.blf.yaml` format file (in the project root)
-- Java 21+ and the shaded JAR (`target/concept-sketch-1.6.0-shaded.jar`)
+- The project's `conllu-deps.blf.yaml` format file (in the project root)
+- Java 21 and the shaded JAR (`target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar`)
 
-#### Step 1 — Preprocess CoNLL-U: add sentence markers
+#### Create an index
 
-BlackLab's tabular parser needs explicit `<s>` / `</s>` inline tags to index
-sentence spans. The bundled script converts CoNLL-U blank-line boundaries:
-
-```bash
-python scripts/conllu_to_wpl.py corpus.conllu corpus_s.conllu
-```
-
-What the script does:
-- Skips comment lines (`#`) and multi-word token lines (`1-2`, `1.1`, …)
-- Emits `<s>` before the first token of each sentence
-- Emits `</s>` after the last token
-- Preserves all 10 CoNLL-U columns as tab-separated values
-
-#### Step 2 — Create a BlackLab index
-
-```bash
-mkdir input_dir
-cp corpus_s.conllu input_dir/
-
-# Run from the project root (so --format-dir finds conllu-sentences.blf.yaml)
-java -cp target/concept-sketch-1.6.0-shaded.jar \
-  nl.inl.blacklab.tools.IndexTool create \
-  --format-dir . \
-  my_index/ input_dir/ conllu-sentences
-```
-
-To add more documents to an existing index later:
-
-```bash
-java -cp target/concept-sketch-1.6.0-shaded.jar \
-  nl.inl.blacklab.tools.IndexTool add \
-  --format-dir . \
-  my_index/ more_input_dir/ conllu-sentences
-```
+Follow [step 2 of the Quick Start](#2-create-an-index): `blacklab-index --input corpus.conllu
+--output my_index/ --format-dir .`, run from the project root. A directory of `.conllu` files
+(one BlackLab document per file) can be passed as `--input` instead.
 
 #### Indexed annotations
 
@@ -264,14 +194,14 @@ java -cp target/concept-sketch-1.6.0-shaded.jar \
 
 ```bash
 # Find all collocations for "theory"
-java -jar target/concept-sketch-1.6.0-shaded.jar \
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar \
   blacklab-query --index my_index/ --lemma theory
 
 # Find adjectival modifiers of "theory" (deprel=amod)
-java -jar target/concept-sketch-1.6.0-shaded.jar \
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar \
   blacklab-query --index my_index/ --lemma theory --deprel amod
 # Increase result count and filter by logDice
-java -jar target/concept-sketch-1.6.0-shaded.jar \
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar \
   blacklab-query --index my_index/ --lemma theory \
   --deprel nsubj --limit 50 --min-logdice 4.0
 ```
@@ -541,7 +471,7 @@ The `webapp/` directory contains an interactive web interface built with D3.js.
 
 ```bash
 # Terminal 1: API Server
-java -jar target/concept-sketch-1.6.0-shaded.jar server --index <corpus_path> --port 8080
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar server --index <corpus_path> --port 8080
 
 # Terminal 2: Web Server
 python -m http.server 3000 --directory webapp
@@ -552,7 +482,7 @@ python -m http.server 3000 --directory webapp
 To configure a non-default CORS origin (e.g., for production), use the `cors.allow.origin` JVM property:
 ```bash
 java -Dcors.allow.origin=https://myapp.example.com \
-    -jar target/concept-sketch-1.6.0-shaded.jar server --index <corpus_path> --port 8080
+    -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar server --index <corpus_path> --port 8080
 ```
 
 ---
@@ -732,7 +662,7 @@ concept-sketch/
 │   ├── indexer/
 │   │   └── blacklab/
 │   │       ├── BlackLabConllUIndexer.java    # CoNLL-U corpus indexer for BlackLab
-│   │       └── ConlluConverter.java          # Converts CoNLL-U to WPL chunk format
+│   │       └── ConlluConverter.java          # Splits CoNLL-U into chunk files
 │   ├── model/
 │   │   ├── PosGroup.java                     # POS group enum: NOUN, VERB, ADJ, ADV, OTHER
 │   │   ├── RelationType.java                 # Enum: SURFACE | DEP
@@ -775,8 +705,7 @@ concept-sketch/
 │   └── assets/                      # CSS, D3.js
 ├── grammars/
 │   └── relations.json               # BCQL grammar config (40+ relations)
-├── scripts/
-│   └── conllu_to_wpl.py             # CoNLL-U to WPL preprocessor
+├── conllu-deps.blf.yaml             # BlackLab format: CoNLL-U with dependency relations
 ├── src/test/java/                   # 40+ unit tests
 ├── pom.xml                          # Maven config
 └── README.md                        # This file

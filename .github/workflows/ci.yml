@@ -9,11 +9,8 @@ on:
 
 # ─── Why tests are split into "unit" and "integration" ───────────────────────
 #
-# BlackLab 4.0.0 is NOT published to Maven Central (latest there is 3.0.1).
-# The JARs are distributed as a GitHub release zip and must be installed into
-# the local Maven repository before the project will compile or test.
-# `install-blacklab.sh` handles this automatically by downloading the release
-# zip from GitHub and running `mvn install:install-file` for each module.
+# BlackLab 5.0.0 is resolved from Maven Central, so no extra install step is
+# needed.
 #
 # Integration tests (tagged @Tag("integration")) additionally require a
 # pre-indexed corpus pointed to by the CONCEPT_SKETCH_TEST_INDEX environment
@@ -22,7 +19,6 @@ on:
 # `-DexcludedGroups=integration`.
 #
 # To run the full suite locally:
-#   ./install-blacklab.sh            # one-time setup
 #   export CONCEPT_SKETCH_TEST_INDEX=/path/to/corpus/index
 #   JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 mvn test
 # ─────────────────────────────────────────────────────────────────────────────
@@ -43,9 +39,6 @@ jobs:
           java-version: "21"
 
       # Cache the local Maven repository.
-      # The BlackLab JARs that install-blacklab.sh places under
-      # ~/.m2/repository/nl/inl/blacklab/ are included in this cache, so
-      # subsequent runs skip the download entirely.
       - name: Cache Maven repository
         uses: actions/cache@v4
         with:
@@ -53,14 +46,6 @@ jobs:
           key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
             ${{ runner.os }}-maven-
-
-      # Install BlackLab 4.0.0 from GitHub releases into the local Maven
-      # repository.  The cache step above means this only downloads the ~10 MB
-      # zip on cache misses (first run or after pom.xml changes).
-      - name: Install BlackLab 4.0.0 into local Maven repository
-        run: |
-          chmod +x install-blacklab.sh
-          bash install-blacklab.sh
 
       - name: Compile
         run: mvn --batch-mode compile
