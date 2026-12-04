@@ -86,8 +86,8 @@ class BlackLabQueryExecutorTest {
     @DisplayName("parseGroupedCollocateIdentity: multi-property capture values expose lemma and POS")
     void parseGroupedCollocateIdentity_multiPropertyValue_extractsLemmaAndPos() {
         var identity = new PropertyValueMultiple(
-                new PropertyValueString("different"),
-                new PropertyValueString("JJ"));
+                new PropertyValueString("different", new java.util.HashMap<>()),
+                new PropertyValueString("JJ", new java.util.HashMap<>()));
 
         var parsed = BlackLabQueryExecutor.parseGroupedCollocateIdentity(identity);
 

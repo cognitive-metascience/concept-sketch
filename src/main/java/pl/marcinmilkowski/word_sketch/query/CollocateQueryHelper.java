@@ -3,6 +3,7 @@ package pl.marcinmilkowski.word_sketch.query;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import nl.inl.blacklab.exceptions.InvalidQuery;
+import nl.inl.blacklab.queryParser.corpusql.BcqlQueryLanguageParser;
 import nl.inl.blacklab.resultproperty.HitProperty;
 import nl.inl.blacklab.resultproperty.HitPropertyHitText;
 
@@ -14,15 +15,17 @@ import nl.inl.blacklab.search.indexmetadata.Annotation;
 import nl.inl.blacklab.search.indexmetadata.AnnotationSensitivity;
 import nl.inl.blacklab.search.indexmetadata.MatchSensitivity;
 import nl.inl.blacklab.search.Concordance;
-import nl.inl.blacklab.search.results.Concordances;
-import nl.inl.blacklab.search.results.ContextSize;
-import nl.inl.blacklab.search.results.Hit;
-import nl.inl.blacklab.search.results.HitGroup;
-import nl.inl.blacklab.search.results.HitGroups;
-import nl.inl.blacklab.search.results.Hits;
-import nl.inl.blacklab.search.results.QueryInfo;
+import nl.inl.blacklab.search.results.hitresults.Concordances;
+import nl.inl.blacklab.search.results.hitresults.ContextSize;
+import nl.inl.blacklab.search.results.hits.Hit;
+import nl.inl.blacklab.search.results.hitresults.HitGroup;
+import nl.inl.blacklab.search.results.hitresults.HitGroupScorer;
+import nl.inl.blacklab.search.results.hitresults.HitGroups;
+import nl.inl.blacklab.search.results.hitresults.HitResults;
+import nl.inl.blacklab.search.results.hits.Hits;
 import nl.inl.blacklab.search.results.Results;
 import nl.inl.blacklab.search.TermFrequencyList;
+import nl.inl.blacklab.search.textpattern.CompleteQuery;
 import nl.inl.blacklab.search.textpattern.TextPattern;
 import nl.inl.blacklab.searches.SearchHits;
 
@@ -194,14 +197,12 @@ class CollocateQueryHelper {
         assertIndexAvailable();
         try {
             BlackLabIndex idx = this.index;
-            TextPattern pattern = nl.inl.blacklab.queryParser.corpusql.CorpusQueryLanguageParser
-                    .parse(bcqlPattern, "lemma");
-            BLSpanQuery query = pattern.toQuery(QueryInfo.create(idx));
+            TextPattern pattern = BcqlQueryLanguageParser.parseQuery(bcqlPattern);
             long headwordFreq = getTotalFrequency(lemma);
-            SearchHits searchHits = idx.search().find(query);
+            SearchHits searchHits = idx.search().find(new CompleteQuery(pattern));
             HitGroups groups = withStoredHits
-                    ? searchHits.groupWithStoredHits(groupBy, Results.NO_LIMIT).execute()
-                    : searchHits.groupStats(groupBy, Results.NO_LIMIT).execute();
+                    ? searchHits.groupWithStoredHits(groupBy, Results.NO_LIMIT, HitGroupScorer.NONE).execute()
+                    : searchHits.groupStats(groupBy, Results.NO_LIMIT, HitGroupScorer.NONE).execute();
             return new CollocateSearch(headwordFreq, groups);
         } catch (InvalidQuery e) {
             throw new IllegalArgumentException("BCQL parse error: " + e.getMessage(), e);
@@ -312,10 +313,10 @@ class CollocateQueryHelper {
         assertIndexAvailable();
         try {
             BlackLabIndex idx = this.index;
-            TextPattern pattern = nl.inl.blacklab.queryParser.corpusql.CorpusQueryLanguageParser
-                    .parse(bcqlPattern, "lemma");
-            BLSpanQuery query = pattern.toQuery(QueryInfo.create(idx));
-            Hits hits = idx.find(query);
+            TextPattern pattern = BcqlQueryLanguageParser.parseQuery(bcqlPattern);
+            BLSpanQuery query = pattern.toQuery(idx, idx.mainAnnotatedField().name());
+            HitResults hitResults = idx.find(query);
+            Hits hits = hitResults.getHits();
             long total = hits.size();
             int clampedFetch = (fetchSize <= 0 || offset >= total)
                     ? 0
@@ -324,7 +325,7 @@ class CollocateQueryHelper {
             if (clampedFetch == 0) return new BcqlPage(total, offset, fetchSize, List.of());
 
             int collocatePos = CqlUtils.findLabelTokenIndex(bcqlPattern, 2);
-            Hits window = hits.window((long) offset, (long) (offset + clampedFetch));
+            Hits window = hitResults.window((long) offset, (long) (offset + clampedFetch)).getHits();
             Concordances concordances = window.concordances(
                     ContextSize.get(60, 60, Integer.MAX_VALUE), ConcordanceType.FORWARD_INDEX);
 

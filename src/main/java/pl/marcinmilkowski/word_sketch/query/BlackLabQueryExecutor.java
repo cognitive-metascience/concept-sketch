@@ -12,20 +12,20 @@ import nl.inl.blacklab.search.indexmetadata.Annotation;
 import nl.inl.blacklab.search.indexmetadata.MatchSensitivity;
 import nl.inl.blacklab.search.lucene.BLSpanQuery;
 import nl.inl.blacklab.search.lucene.RelationInfo;
-import nl.inl.blacklab.search.results.Concordances;
-import nl.inl.blacklab.search.results.ContextSize;
-import nl.inl.blacklab.search.results.Hit;
+import nl.inl.blacklab.search.results.hitresults.Concordances;
+import nl.inl.blacklab.search.results.hitresults.ContextSize;
+import nl.inl.blacklab.search.results.hits.Hit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import pl.marcinmilkowski.word_sketch.model.sketch.*;
-import nl.inl.blacklab.search.results.HitGroup;
-import nl.inl.blacklab.search.results.HitGroups;
-import nl.inl.blacklab.search.results.Hits;
-import nl.inl.blacklab.search.results.QueryInfo;
+import nl.inl.blacklab.search.results.hitresults.HitGroup;
+import nl.inl.blacklab.search.results.hitresults.HitGroups;
+import nl.inl.blacklab.search.results.hits.Hits;
 import nl.inl.blacklab.search.textpattern.TextPattern;
 import nl.inl.blacklab.search.textpattern.CompleteQuery;
+import nl.inl.blacklab.plugins.param.PluginParams;
 import nl.inl.blacklab.queryParser.contextql.ContextualQueryLanguageParser;
 import nl.inl.blacklab.exceptions.ErrorOpeningIndex;
 import nl.inl.blacklab.exceptions.InvalidQuery;
@@ -147,13 +147,13 @@ public class BlackLabQueryExecutor implements QueryExecutor {
     @Override
     public List<ConcordanceResult> executeCqlQuery(String cqlPattern, int maxResults) throws IOException {
         try {
-            CompleteQuery cq = ContextualQueryLanguageParser.parse(blackLabIndex, cqlPattern);
+            CompleteQuery cq = ContextualQueryLanguageParser.parse(blackLabIndex, PluginParams.NONE, cqlPattern);
             TextPattern tp = cq.pattern();
             if (tp == null) {
                 return Collections.emptyList();
             }
-            BLSpanQuery query = tp.toQuery(QueryInfo.create(blackLabIndex));
-            Hits hits = blackLabIndex.find(query);
+            BLSpanQuery query = tp.toQuery(blackLabIndex, blackLabIndex.mainAnnotatedField().name());
+            Hits hits = blackLabIndex.find(query).getHits();
 
             List<ConcordanceResult> results = new ArrayList<>();
             Concordances concordances = hits.concordances(ContextSize.get(5, 5, Integer.MAX_VALUE), ConcordanceType.FORWARD_INDEX);

@@ -1,6 +1,6 @@
 package pl.marcinmilkowski.word_sketch.query;
 
-import nl.inl.blacklab.queryParser.corpusql.CorpusQueryLanguageParser;
+import nl.inl.blacklab.queryParser.corpusql.BcqlQueryLanguageParser;
 import nl.inl.blacklab.search.textpattern.TextPattern;
 import nl.inl.blacklab.exceptions.InvalidQuery;
 
@@ -12,7 +12,7 @@ class CqlParserIntegrationTest {
     @Test
     public void testSimplePosPattern() {
         assertDoesNotThrow(() -> {
-            TextPattern pattern = CorpusQueryLanguageParser.parse("[pos=\"NN\"]", "lemma");
+            TextPattern pattern = BcqlQueryLanguageParser.parseQuery("[pos=\"NN\"]");
             assertNotNull(pattern);
         });
     }
@@ -20,7 +20,7 @@ class CqlParserIntegrationTest {
     @Test
     public void testPosAndLemmaSequence() {
         assertDoesNotThrow(() -> {
-            TextPattern pattern = CorpusQueryLanguageParser.parse("[pos=\"NN\"] [lemma=\"test\"]", "lemma");
+            TextPattern pattern = BcqlQueryLanguageParser.parseQuery("[pos=\"NN\"] [lemma=\"test\"]");
             assertNotNull(pattern);
         });
     }
@@ -28,7 +28,7 @@ class CqlParserIntegrationTest {
     @Test
     public void testQuotedWordFollowedByPos() {
         assertDoesNotThrow(() -> {
-            TextPattern pattern = CorpusQueryLanguageParser.parse("\"test\" [pos=\"NN\"]", "lemma");
+            TextPattern pattern = BcqlQueryLanguageParser.parseQuery("\"test\" [pos=\"NN\"]");
             assertNotNull(pattern);
         });
     }
@@ -36,7 +36,7 @@ class CqlParserIntegrationTest {
     @Test
     public void testInvalidPatternThrowsInvalidQuery() {
         assertThrows(InvalidQuery.class, () ->
-            CorpusQueryLanguageParser.parse("[[[invalid", "lemma")
+            BcqlQueryLanguageParser.parseQuery("[[[invalid")
         );
     }
 }

@@ -6,6 +6,11 @@ import nl.inl.blacklab.search.BlackLab;
 import nl.inl.blacklab.search.BlackLabIndexWriter;
 import nl.inl.blacklab.index.Indexer;
 import nl.inl.blacklab.index.IndexListener;
+import nl.inl.blacklab.index.IndexSource;
+import nl.inl.blacklab.index.IndexSourceTypeFile;
+import nl.inl.blacklab.plugins.FileConverter;
+import nl.inl.blacklab.plugins.param.PluginParams;
+import nl.inl.util.fileprocessor.FileIterator;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,6 +22,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 
 /**
  * Indexer for CoNLL-U files using BlackLab.
@@ -28,6 +34,9 @@ import java.util.concurrent.atomic.AtomicLong;
 public class BlackLabConllUIndexer implements AutoCloseable {
 
     private static final Logger logger = LoggerFactory.getLogger(BlackLabConllUIndexer.class);
+
+    private static final String CONLLU_GLOB = "*.conllu";
+    private static final String TSV_CHUNK_GLOB = "*.tsv";
 
     private final BlackLabIndexWriter indexWriter;
     private final Indexer indexer;
@@ -110,7 +119,9 @@ public class BlackLabConllUIndexer implements AutoCloseable {
 
     /**
      * Index a CoNLL-U file or directory path.
-     * Both file and directory inputs are supported; directory inputs are recursed automatically.
+     * Both file and directory inputs are supported; directory inputs are recursed automatically
+     * and only files matching {@code *.conllu} (or, if there are none, the {@code *.tsv}
+     * chunks produced by {@link ConlluConverter}) are indexed.
      */
     public void indexFile(String conlluPath) throws IOException {
         Path path = Paths.get(conlluPath);
@@ -119,8 +130,24 @@ public class BlackLabConllUIndexer implements AutoCloseable {
             throw new IOException("File not found: " + conlluPath);
         }
 
-        // Index the file
-        indexer.index(path.toFile());
+        IndexSource source = new IndexSourceTypeFile().get(path.toString(), PluginParams.NONE);
+        source.setFileIteratorSettings(new FileIterator.FileIteratorSettings(true, false, globFor(path)));
+        indexer.index(source, FileConverter.ExtraConverters.NONE);
+    }
+
+    /**
+     * File-name glob for {@code path}: any name for a single file; for a directory,
+     * {@code *.conllu}, or {@code *.tsv} when the directory holds only the tabular chunks
+     * written by {@link ConlluConverter}.
+     */
+    private static String globFor(Path path) throws IOException {
+        if (!Files.isDirectory(path)) {
+            return "*";
+        }
+        try (Stream<Path> files = Files.walk(path)) {
+            boolean hasConllu = files.anyMatch(f -> f.getFileName().toString().endsWith(".conllu"));
+            return hasConllu ? CONLLU_GLOB : TSV_CHUNK_GLOB;
+        }
     }
 
     @Override

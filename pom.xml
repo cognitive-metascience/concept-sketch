@@ -15,7 +15,7 @@
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <blacklab.version>4.0.0</blacklab.version>
+        <blacklab.version>5.0.0</blacklab.version>
         <junit.version>5.11.4</junit.version>
         <junit.platform.version>1.11.4</junit.platform.version>
     </properties>
@@ -33,8 +33,7 @@
     </dependencyManagement>
 
     <dependencies>
-        <!-- BlackLab Core - corpus query engine with CoNLL-U dependency support -->
-        <!-- Install first: ./install-blacklab.sh or .\install-blacklab.ps1 -->
+        <!-- BlackLab - corpus query engine with CoNLL-U dependency support -->
         <dependency>
             <groupId>nl.inl.blacklab</groupId>
             <artifactId>blacklab-engine</artifactId>
@@ -46,15 +45,6 @@
             <groupId>nl.inl.blacklab</groupId>
             <artifactId>blacklab-query-parser</artifactId>
             <version>${blacklab.version}</version>
-        </dependency>
-
-        <!-- Lucene sandbox (org.apache.lucene.payloads): needed by BlackLab's relation and span
-             queries (SpansRelations), i.e. dependency arcs (-amod->) and <s/> spans. BlackLab 4.0.0's
-             pom does not declare it, so without it those queries fail with NoClassDefFoundError. -->
-        <dependency>
-            <groupId>org.apache.lucene</groupId>
-            <artifactId>lucene-sandbox</artifactId>
-            <version>8.11.1</version>
         </dependency>
 
         <!-- JSON Processing — version managed by jackson-bom in dependencyManagement -->
@@ -124,59 +114,7 @@
             <name>Maven Central Repository</name>
             <url>https://repo1.maven.org/maven2/</url>
         </repository>
-
-        <!-- BlackLab 4.x is NOT published to Maven Central (latest on Central is 3.0.1).
-             REQUIRED FIRST STEP: run ./install-blacklab.sh (Linux/macOS) or
-             .\install-blacklab.ps1 (Windows) before building. The script installs the JARs
-             into your local ~/.m2 repository so Maven resolves them without any remote call.
-
-             CI ENFORCEMENT: install-blacklab.sh must be a CI pre-step. Any pipeline that
-             skips it will fail at dependency resolution with a clear "artifact not found" error.
-
-             FALLBACK (last resort only): activate the `blacklab-github-fallback` Maven profile
-             defined below. That profile registers the GitHub raw-content URL as a repository.
-             The URL has no SLA and may become unavailable (rate-limited, branch deleted, or
-             repo renamed); do NOT rely on it in production CI.
-
-             Long-term alternatives if the raw URL breaks:
-               - Mirror to a private registry (Nexus / Artifactory / GitHub Packages)
-               - Track Maven Central: https://search.maven.org/search?q=g:nl.inl.blacklab -->
     </repositories>
-
-    <!--
-      Last-resort fallback repository profile for BlackLab.
-      Activate only when ./install-blacklab.sh cannot be run:
-        mvn -P blacklab-github-fallback clean package
-      DO NOT enable this profile in standard CI.
-
-      WARNING: This profile depends on a GitHub raw-content URL
-      (https://raw.githubusercontent.com/...) which has NO SLA.
-      The URL can become unavailable at any time due to rate-limiting,
-      branch deletion, or repository rename.  Prefer the local-install
-      alternative instead:
-        ./install-blacklab.sh   (installs the JAR into your local Maven cache)
-      For long-term resilience, mirror the artifact to a private registry
-      such as Nexus, Artifactory, or GitHub Packages.
-    -->
-    <profiles>
-        <profile>
-            <id>blacklab-github-fallback</id>
-            <repositories>
-                <repository>
-                    <id>blacklab-github</id>
-                    <name>BlackLab GitHub Raw Repository (fallback, no SLA)</name>
-                    <url>https://raw.githubusercontent.com/instituutnederlandsetaal/BlackLab/mvn-repo/</url>
-                    <releases>
-                        <enabled>true</enabled>
-                        <checksumPolicy>warn</checksumPolicy>
-                    </releases>
-                    <snapshots>
-                        <enabled>false</enabled>
-                    </snapshots>
-                </repository>
-            </repositories>
-        </profile>
-    </profiles>
 
     <build>
         <plugins>
