@@ -272,12 +272,24 @@ public class BlackLabQueryExecutor implements QueryExecutor {
      * (lemma or lemma+xpos) rather than full hit text.
      */
     private CollocateHitStats collectFrequenciesAndPosFromPropertyGroups(HitGroups groups) {
+        return collectFrequenciesAndPosFromPropertyGroups(groups, null);
+    }
+
+    /**
+     * As {@link #collectFrequenciesAndPosFromPropertyGroups(HitGroups)}, but when
+     * {@code collocatePos} is non-null, keeps only groups whose collocate xpos fully matches it
+     * (case-insensitive). Used with {@link #liftArcTargetPosConstraint(String)}.
+     */
+    private CollocateHitStats collectFrequenciesAndPosFromPropertyGroups(
+            HitGroups groups, java.util.regex.@Nullable Pattern collocatePos) {
         Map<String, Long> freqMap = new LinkedHashMap<>();
         Map<String, String> lemmaPosMap = new HashMap<>();
         for (HitGroup group : groups) {
             ParsedGroupIdentity parsed = parseGroupedCollocateIdentity(group.identity());
             String lemma = parsed.lemma();
             if (lemma == null || lemma.isBlank()) continue;
+            if (collocatePos != null
+                    && (parsed.pos() == null || !collocatePos.matcher(parsed.pos()).matches())) continue;
             String key = lemma.toLowerCase();
             freqMap.merge(key, group.size(), Long::sum);
             String pos = parsed.pos();
@@ -286,6 +298,32 @@ public class BlackLabQueryExecutor implements QueryExecutor {
             }
         }
         return new CollocateHitStats(freqMap, lemmaPosMap);
+    }
+
+    /** Arc whose target is the collocate (label 2) constrained only by an xpos regex. */
+    private static final java.util.regex.Pattern ARC_TARGET_XPOS = java.util.regex.Pattern.compile(
+            "(-[A-Za-z][A-Za-z_:]*->\\s*)2:\\[\\s*xpos\\s*=\\s*\"([^\"]*)\"\\s*\\]");
+
+    /** Pattern to run plus the collocate xpos regex lifted out of it (null when nothing was lifted). */
+    record ArcTargetRewrite(String pattern, java.util.regex.@Nullable Pattern collocatePos) {}
+
+    /**
+     * BlackLab 4.0.0 and 4.1.1 lose most matches of a relation query when the arc's
+     * <em>target</em> has a dense token constraint: {@code [lemma="hypothesis"] -amod-> [xpos="JJ.*"]}
+     * finds 86 of 433 arcs on a 30-chunk sample (checked against the CoNLL-U), while
+     * {@code -amod-> []} and lemma-constrained targets such as {@code -amod-> [lemma="null"]} are
+     * exact. Constraints on the source are unaffected.
+     *
+     * <p>This rewrites {@code -rel-> 2:[xpos="RE"]} to {@code -rel-> 2:[]} and returns {@code RE}
+     * so the caller can filter the collocate groups (grouped by lemma+xpos of capture 2) instead.
+     * Patterns without such an arc are returned unchanged with a null filter.</p>
+     */
+    static ArcTargetRewrite liftArcTargetPosConstraint(String bcql) {
+        java.util.regex.Matcher m = ARC_TARGET_XPOS.matcher(bcql);
+        if (!m.find()) return new ArcTargetRewrite(bcql, null);
+        String rewritten = bcql.substring(0, m.start()) + m.group(1) + "2:[]" + bcql.substring(m.end());
+        return new ArcTargetRewrite(rewritten,
+                java.util.regex.Pattern.compile(m.group(2), java.util.regex.Pattern.CASE_INSENSITIVE));
     }
 
     static ParsedGroupIdentity parseGroupedCollocateIdentity(PropertyValue identity) {
@@ -346,10 +384,21 @@ public class BlackLabQueryExecutor implements QueryExecutor {
 
         CollocateQueryHelper.CollocateSearch collocateSearch;
         HitProperty effectiveGroupBy = groupBy;
+        java.util.regex.@Nullable Pattern collocatePosFilter = null;
         if (groupBy != null) {
+            // Work around BlackLab 4.x dropping relation matches whose target carries a dense
+            // token constraint (see liftArcTargetPosConstraint). Only possible when the groups
+            // carry the collocate xpos, i.e. groupBy is the lemma+xpos HitPropertyMultiple.
+            String searchPattern = bcqlPattern;
+            if (groupBy instanceof HitPropertyMultiple) {
+                ArcTargetRewrite rewrite = liftArcTargetPosConstraint(bcqlPattern);
+                searchPattern = rewrite.pattern();
+                collocatePosFilter = rewrite.collocatePos();
+            }
             try {
-                collocateSearch = collocateQueryHelper.executeCollocateSearch(lemma, bcqlPattern, groupBy, false);
+                collocateSearch = collocateQueryHelper.executeCollocateSearch(lemma, searchPattern, groupBy, false);
             } catch (IllegalArgumentException e) {
+                collocatePosFilter = null;
                 // Capture group '2' not registered for this pattern (e.g. POS tag absent from
                 // index vocabulary causing an empty query with no registered match infos).
                 // Fall back to full-hit-text grouping with identity-based collocate extraction.
@@ -365,7 +414,7 @@ public class BlackLabQueryExecutor implements QueryExecutor {
         HitGroups groups = collocateSearch.groups();
 
         CollocateHitStats stats = effectiveGroupBy != null
-                ? collectFrequenciesAndPosFromPropertyGroups(groups)
+                ? collectFrequenciesAndPosFromPropertyGroups(groups, collocatePosFilter)
                 : collectFrequenciesAndPosFromGroups(groups,
                         identity -> extractCollocateFromIdentity(identity, collocateLabelIndex));
 

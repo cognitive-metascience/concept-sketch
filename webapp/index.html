@@ -992,7 +992,7 @@
                 <button type="button" onclick="runBcqlQuery()">Execute</button>
             </div>
             <div class="bcql-help">
-                <strong>Syntax help:</strong> [lemma="word"] | [tag="JJ.*"] | []{0,5} (0-5 tokens) | {deprel="nsubj"} (dependency)
+                <strong>Syntax help:</strong> [lemma="word"] | [tag="JJ.*"] | []{0,5} (0-5 tokens) | [lemma="hypothesis"] -amod-&gt; [] (dependency arc, head -rel-&gt; dependent) | [] -nsubj-&gt; [lemma="model"] ; -cop-&gt; [] (two arcs from one head) | [deprel="nsubj"] (label only)
             </div>
         </div>
         <div id="bcqlResults" class="results"></div>

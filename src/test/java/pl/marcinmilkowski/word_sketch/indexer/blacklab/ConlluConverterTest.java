@@ -305,4 +305,42 @@ class ConlluConverterTest {
         assertEquals(2, result.sentences(), "only 2 real sentences, not 3");
         assertEquals(2, result.tokens(), "tokens");
     }
+
+    // ── splitConlluChunks (native CoNLL-U chunks for conllu-deps) ─────────────
+
+    @Test
+    @DisplayName("splitConlluChunks keeps CoNLL-U token lines and HEAD columns, drops comments")
+    void splitKeepsConlluLines(@TempDir Path tmp) throws IOException {
+        Path input = writeInput(tmp, TWO_SENTENCES);
+        Path outDir = tmp.resolve("out");
+        Files.createDirectories(outDir);
+
+        ConlluConverter.ConversionStats result = ConlluConverter.splitConlluChunks(input, outDir, 100);
+
+        assertEquals(2, result.sentences(), "sentences");
+        assertEquals(6, result.tokens(), "tokens");
+        assertEquals(1, result.chunks(), "chunks");
+        String out = Files.readString(outDir.resolve("chunk_000000.conllu"));
+        assertFalse(out.contains("#"), "comment lines dropped");
+        assertFalse(out.contains("<s>"), "no inline sentence tags in native CoNLL-U");
+        assertTrue(out.contains("2\tcat\tcat\tNOUN\tNN\t_\t3\tnsubj\t_\t_\n"), "token line copied with HEAD");
+        assertEquals(2, out.split("\n\n", -1).length - 1, "one blank line after each sentence");
+    }
+
+    @Test
+    @DisplayName("splitConlluChunks rotates chunks at sentence boundaries")
+    void splitRotatesChunks(@TempDir Path tmp) throws IOException {
+        Path input = writeInput(tmp, TWO_SENTENCES);
+        Path outDir = tmp.resolve("out");
+        Files.createDirectories(outDir);
+
+        ConlluConverter.ConversionStats result = ConlluConverter.splitConlluChunks(input, outDir, 1);
+
+        assertEquals(2, result.chunks(), "chunks");
+        try (var files = Files.list(outDir)) {
+            assertEquals(2, files.count(), "two chunk files, no empty third chunk");
+        }
+        assertTrue(Files.readString(outDir.resolve("chunk_000001.conllu")).startsWith("1\tA\ta"),
+            "second chunk starts with the second sentence");
+    }
 }

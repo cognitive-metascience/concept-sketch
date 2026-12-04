@@ -1,0 +1,54 @@
+# CoNLL-U with dependency relations indexed as BlackLab relations (class "dep")
+# and sentences as <s> spans. Uses BlackLab's native CoNLL-U reader.
+displayName: CoNLL-U with dependency relations
+description: CoNLL-U; heads/deprels indexed as relations (dep), sentences as s spans
+fileType: conll-u
+
+annotatedFields:
+  contents:
+    annotations:
+      - name: word
+        displayName: Word form
+        valuePath: 2
+        sensitivity: sensitive_insensitive
+      - name: lemma
+        displayName: Lemma
+        valuePath: 3
+        sensitivity: sensitive_insensitive
+      - name: pos
+        displayName: UPOS
+        valuePath: 4
+        sensitivity: insensitive
+      - name: xpos
+        displayName: XPOS
+        valuePath: 5
+        sensitivity: insensitive
+      - name: deprel
+        displayName: Dependency relation
+        valuePath: 8
+        sensitivity: insensitive
+      - name: wordnum
+        displayName: Token ID
+        valuePath: 1
+        sensitivity: insensitive
+        forwardIndex: false
+      - name: feats
+        displayName: Features
+        valuePath: 6
+        sensitivity: insensitive
+        forwardIndex: false
+      - name: head
+        displayName: Head
+        valuePath: 7
+        sensitivity: insensitive
+        forwardIndex: false
+      - name: deps
+        displayName: Enhanced deps
+        valuePath: 9
+        sensitivity: insensitive
+        forwardIndex: false
+      - name: other
+        displayName: Misc
+        valuePath: 10
+        sensitivity: insensitive
+        forwardIndex: false

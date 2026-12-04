@@ -64,7 +64,37 @@ udpipe --tokenize --tag --parse --output=conllu english.udpipe corpus.txt > corp
 
 **Option C: Use another CoNLL-U tagger** (Stanza in Python without GPU, spaCy, etc.)
 
-#### Step 2 — Preprocess: add `<s>` sentence markers
+#### Step 2 — Index with dependency arcs (recommended)
+
+Run from the project root, so that `--format-dir .` finds `conllu-deps.blf.yaml`:
+
+```bash
+java -jar target/concept-sketch-1.6.0-shaded.jar blacklab-index \
+  --input corpus.conllu --output my_index/ --format conllu-deps --format-dir .
+```
+
+The command splits the CoNLL-U file into chunks of 10,000 sentences, each indexed as one
+BlackLab document. Comment lines are dropped. A directory of ready-made chunk files can be
+passed as `--input` instead; `--chunk-dir` keeps the chunks.
+
+The `conllu-deps` format uses BlackLab's native CoNLL-U reader. It indexes HEAD/DEPREL as
+dependency relations and sentences as `s` spans. The dependency sketches (`/api/sketch/{lemma}/dep`)
+are BCQL arc queries such as `1:[xpos="NN.*"] -amod-> 2:[xpos="JJ.*"]`, so they need an index
+built this way. Indexes built with the legacy `conllu-sentences` format below store `deprel`
+only as a token label: the surface sketches work, but the dependency sketches return nothing.
+
+> **BlackLab bug (4.0.0 and 4.1.1): POS constraints on an arc target.** A relation query whose
+> target has a POS constraint loses most matches. For example,
+> `[lemma="hypothesis"] -amod-> [xpos="JJ.*"]` finds 86 of the 433 arcs in a 30-chunk sample of
+> the Frontiers corpus. Empty targets (`-amod-> []`), lemma-constrained targets
+> (`-amod-> [lemma="null"]`) and constraints on the source are exact. The sketch engine works
+> around this: it queries `-rel-> 2:[]` and filters the collocate POS after grouping
+> (`BlackLabQueryExecutor.liftArcTargetPosConstraint`). In the BCQL tab, write the target as `[]`
+> or constrain it by lemma.
+
+#### Legacy alternative — tabular format without arcs
+
+##### Preprocess: add `<s>` sentence markers
 
 BlackLab's tabular parser requires explicit inline tags for sentence boundaries.
 The project ships a script that converts CoNLL-U blank-line sentence boundaries
@@ -81,7 +111,7 @@ mkdir input_dir
 mv corpus_s.conllu input_dir/
 ```
 
-#### Step 3 — Index with BlackLab
+##### Index with BlackLab
 
 The shaded JAR bundles BlackLab's `IndexTool`. Run it from the project root
 (so `--format-dir .` can find `conllu-sentences.blf.yaml`):

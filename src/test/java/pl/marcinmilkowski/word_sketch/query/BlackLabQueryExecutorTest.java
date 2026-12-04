@@ -185,4 +185,34 @@ class BlackLabQueryExecutorTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("liftArcTargetPosConstraint moves an xpos-only arc-target constraint into a filter")
+    void liftArcTargetPosConstraint_rewritesCollocateTarget() {
+        var r = BlackLabQueryExecutor.liftArcTargetPosConstraint(
+                "1:[lemma=\"hypothesis\" & xpos=\"NN.*\"] -amod-> 2:[xpos=\"JJ.*\"]");
+        assertEquals("1:[lemma=\"hypothesis\" & xpos=\"NN.*\"] -amod-> 2:[]", r.pattern());
+        assertNotNull(r.collocatePos());
+        assertTrue(r.collocatePos().matcher("JJR").matches());
+        assertTrue(r.collocatePos().matcher("jj").matches(), "group POS may be lower-cased");
+        assertFalse(r.collocatePos().matcher("NN").matches());
+
+        var alt = BlackLabQueryExecutor.liftArcTargetPosConstraint(
+                "1:[lemma=\"give\" & xpos=\"VB.*\"] -iobj-> 2:[xpos=\"NN.*|PRP.*\"]");
+        assertEquals("1:[lemma=\"give\" & xpos=\"VB.*\"] -iobj-> 2:[]", alt.pattern());
+        assertTrue(alt.collocatePos().matcher("PRP").matches());
+    }
+
+    @Test
+    @DisplayName("liftArcTargetPosConstraint leaves source-side collocates and lemma targets alone")
+    void liftArcTargetPosConstraint_keepsOtherPatterns() {
+        for (String p : new String[]{
+                "2:[xpos=\"JJ.*\"] -nsubj-> 1:[lemma=\"hypothesis\" & xpos=\"NN.*\"] ; -cop-> []",
+                "1:[lemma=\"hypothesis\" & xpos=\"NN.*\"] -amod-> 2:[lemma=\"null\" & xpos=\"JJ.*\"]",
+                "1:[lemma=\"theory\"] [lemma=\"be\"] 2:[xpos=\"JJ.*\"]"}) {
+            var r = BlackLabQueryExecutor.liftArcTargetPosConstraint(p);
+            assertEquals(p, r.pattern());
+            assertNull(r.collocatePos());
+        }
+    }
 }
