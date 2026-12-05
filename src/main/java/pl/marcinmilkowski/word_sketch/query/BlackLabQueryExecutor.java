@@ -28,6 +28,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Function;
 
 import org.jspecify.annotations.NonNull;
@@ -50,6 +53,17 @@ public class BlackLabQueryExecutor implements QueryExecutor {
 
     private final BlackLabIndex blackLabIndex;
     private final CollocateQueryHelper collocateQueryHelper;
+
+    /** Most recently used headword profiles; a full dependency sketch reads one profile 26 times. */
+    private static final int MAX_PROFILES = 16;
+    private final Map<String, CompletableFuture<DependencyProfile>> profiles =
+            new LinkedHashMap<>(32, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CompletableFuture<DependencyProfile>> eldest) {
+                    return size() > MAX_PROFILES;
+                }
+            };
+    private volatile @Nullable Boolean profilesSupported;
 
     /**
      * Package-private constructor for unit tests.
@@ -281,8 +295,79 @@ public class BlackLabQueryExecutor implements QueryExecutor {
         return executeSurfaceCollocations(lemma, bcqlPattern, minLogDice, maxResults);
     }
 
-    /** Shared collocation path; {@code lemma} is the real headword, not re-read from the pattern. */
+    /**
+     * Shared collocation path; {@code lemma} is the real headword, not re-read from the pattern.
+     * A single dependency arc is counted from the headword's {@link DependencyProfile}, so all
+     * dependency relations of one headword share one pass; any other pattern goes to BlackLab.
+     */
     private List<WordSketchResult> executeSurfaceCollocations(
+            String lemma, String bcqlPattern, double minLogDice, int maxResults) throws IOException {
+        Optional<DependencyArc> arc = DependencyArc.parse(bcqlPattern);
+        if (arc.isPresent() && profilesSupported()) {
+            DependencyProfile.Counts counts = profile(arc.get().headwordToken()).count(arc.get());
+            Map<String, String> pos = new HashMap<>();
+            counts.posCounts().forEach((collocate, byTag) -> pos.put(collocate, dominantPos(byTag)));
+            return collocateQueryHelper.buildAndRankCollocates(counts.frequencies(),
+                    collocateQueryHelper.getTotalFrequency(lemma), minLogDice, maxResults, pos);
+        }
+        return executeSurfaceCollocationsByQuery(lemma, bcqlPattern, minLogDice, maxResults);
+    }
+
+    /** The same collocates computed by a BlackLab query for the pattern itself (the reference path). */
+    List<WordSketchResult> executeSurfaceCollocationsByQuery(
+            String bcqlPattern, double minLogDice, int maxResults) throws IOException {
+        String lemma = CqlUtils.extractHeadword(bcqlPattern);
+        if (lemma == null || lemma.isEmpty()) {
+            throw new IllegalArgumentException("lemma not extractable from pattern: " + bcqlPattern);
+        }
+        return executeSurfaceCollocationsByQuery(lemma, bcqlPattern, minLogDice, maxResults);
+    }
+
+    /** Whether this index has the forward indexes the single dependency pass reads. */
+    boolean profilesSupported() {
+        Boolean known = profilesSupported;
+        if (known == null) {
+            known = blackLabIndex != null && DependencyProfile.supports(blackLabIndex);
+            profilesSupported = known;
+        }
+        return known;
+    }
+
+    /** The headword's profile, collected once and shared by concurrent relation queries. */
+    private DependencyProfile profile(String headwordToken) throws IOException {
+        CompletableFuture<DependencyProfile> future;
+        boolean collect = false;
+        synchronized (profiles) {
+            future = profiles.get(headwordToken);
+            if (future == null) {
+                future = new CompletableFuture<>();
+                profiles.put(headwordToken, future);
+                collect = true;
+            }
+        }
+        if (collect) {
+            try {
+                long started = System.currentTimeMillis();
+                future.complete(DependencyProfile.collect(blackLabIndex, headwordToken));
+                logger.debug("Dependency profile of {} collected in {} ms", headwordToken,
+                        System.currentTimeMillis() - started);
+            } catch (RuntimeException e) {
+                synchronized (profiles) {
+                    profiles.remove(headwordToken);
+                }
+                future.completeExceptionally(e);
+            }
+        }
+        try {
+            return future.join();
+        } catch (CompletionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            if (cause instanceof BcqlSyntaxException syntax) throw syntax;
+            throw new IOException("Dependency profile of " + headwordToken + " failed: " + cause.getMessage(), cause);
+        }
+    }
+
+    private List<WordSketchResult> executeSurfaceCollocationsByQuery(
             String lemma, String bcqlPattern, double minLogDice, int maxResults) throws IOException {
 
         boolean hasCollocate = BcqlLabels.hasCollocate(bcqlPattern);

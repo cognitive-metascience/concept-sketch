@@ -226,7 +226,10 @@ The TSV has the columns `term`, `length`, `frequency`, `documents`, `cValue`, `d
 1. **Word Sketch**: the collocates of a lemma in every surface relation, with filters for part of
    speech and logDice. Clicking a collocate shows example sentences.
 2. **Dependency Sketch**: the same for dependency relations (`nsubj`, `obj`, `amod`, `obl`,
-   `conj`, …).
+   `conj`, …). All relations of a lemma are counted in one pass over its occurrences, read
+   from the forward index, so a full dependency sketch takes about a second instead of one
+   BlackLab query per relation. A relation pattern more complex than one arc with POS filters
+   is still sent to BlackLab.
 3. **Semantic Field Explorer**: single-seed, multi-seed and comparison modes, drawn as a
    force-directed graph.
 4. **BCQL Query**: any BCQL query, including dependency arcs and `within` restrictions, as a
@@ -438,7 +441,7 @@ docs/                      BlackLab 5 notes and BCQL word-sketch notes
 mvn test
 ```
 
-The suite has about 500 tests. They build small BlackLab indexes from fixtures in
+The suite has about 540 tests. They build small BlackLab indexes from fixtures in
 `src/test/resources/fixtures/` and cover:
 
 - grammar loading and BCQL label handling;
@@ -447,6 +450,12 @@ The suite has about 500 tests. They build small BlackLab indexes from fixtures i
 - the article converter and the section classifier;
 - phrase building, C-value and dispersion;
 - CORS.
+
+The single-pass dependency sketch is tested against BlackLab's own relation queries on two
+real articles (`fixtures/dep-corpus`). For a check on the full corpus,
+`scripts/dep_sketch_sanity.py capture` saves the dependency sketches of ten nouns from a
+running server and `compare` reports any later difference. The saved sketches belong to one
+index, so they live in `diagnostics/dep-sketch-sanity/`, which git ignores.
 
 Further documentation:
 
