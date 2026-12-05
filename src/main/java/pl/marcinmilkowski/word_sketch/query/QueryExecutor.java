@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.util.List;
 
 import org.jspecify.annotations.NonNull;
-import org.jspecify.annotations.Nullable;
 import pl.marcinmilkowski.word_sketch.model.sketch.*;
 import pl.marcinmilkowski.word_sketch.query.spi.CollocateQueryPort;
 import pl.marcinmilkowski.word_sketch.query.spi.SketchQueryPort;
@@ -44,20 +43,6 @@ public interface QueryExecutor extends CollocateQueryPort, SketchQueryPort, Clos
                                              double minLogDice, int maxResults) throws IOException;
 
     /**
-     * Execute a general CQL query and return raw concordance results.
-     * Does not compute logDice or extract collocates — use {@link CollocateQueryPort#executeBcqlQuery} for that.
-     *
-     * @implNote Uses the CQL parser ({@code ContextualQueryLanguageParser}); no headword scoring.
-     *           Returns token windows matching the pattern without ranked collocation data.
-     *
-     * @param cqlPattern  CQL pattern string
-     * @param maxResults  Maximum number of concordance results
-     * @return Concordance results in hit order
-     * @throws IOException if index access fails
-     */
-    @NonNull List<ConcordanceResult> executeCqlQuery(@NonNull String cqlPattern, int maxResults) throws IOException;
-
-    /**
      * Get the total frequency of a lemma in the corpus.
      *
      * @param lemma  The lemma to look up
@@ -67,21 +52,19 @@ public interface QueryExecutor extends CollocateQueryPort, SketchQueryPort, Clos
     long getTotalFrequency(@NonNull String lemma) throws IOException;
 
     /**
-     * Execute a dependency-pattern query without a head POS constraint.
+     * Execute a dependency-pattern query: collocates of {@code lemma} (any POS) along
+     * the {@code deprel} arc.
      *
      * @param lemma              The head lemma to search for
      * @param deprel             The dependency relation label (e.g., "nsubj", "obj")
      * @param minLogDice         Minimum logDice score threshold (0 for no minimum)
      * @param maxResults         Maximum number of results to return
-     * @param headPosConstraint  Optional POS regex for the head token (e.g., "VB.*"); pass null
-     *                           to skip the constraint and match any POS
      * @return Collocate results ranked by logDice descending
      * @throws IOException if index access fails
      */
     @NonNull List<WordSketchResult> executeDependencyPattern(
             @NonNull String lemma, @NonNull String deprel,
-            double minLogDice, int maxResults,
-            @Nullable String headPosConstraint) throws IOException;
+            double minLogDice, int maxResults) throws IOException;
 
     /**
      * Get the type of this executor for logging/debugging.

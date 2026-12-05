@@ -16,9 +16,9 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p><strong>What these tests verify:</strong>
  * <ol>
- *   <li>The BCQL endpoint uses {@code CorpusQueryLanguageParser} (not
- *       {@code ContextualQueryLanguageParser}) so that labeled capture groups
- *       ({@code 1:}, {@code 2:}) are supported.</li>
+ *   <li>BCQL is parsed with {@code BcqlQueryLanguageParser} (via
+ *       {@code CollocateQueryHelper.parse}), which renames the labeled capture groups
+ *       {@code 1:} and {@code 2:} to {@code head:} and {@code coll:}.</li>
  *   <li>Full sentences are returned in {@link CollocateResult#sentence()}
  *       rather than the truncated 5-word KWIC window.</li>
  *   <li>Plain text and raw XML are both available via the result object.</li>

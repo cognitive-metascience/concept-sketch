@@ -1,24 +1,39 @@
 package pl.marcinmilkowski.word_sketch;
 
+import nl.inl.blacklab.search.BlackLab;
+import nl.inl.blacklab.search.BlackLabIndex;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pl.marcinmilkowski.word_sketch.api.WordSketchApiServer;
 import pl.marcinmilkowski.word_sketch.config.GrammarConfig;
 import pl.marcinmilkowski.word_sketch.config.GrammarConfigLoader;
+import pl.marcinmilkowski.word_sketch.corpus.ArticleCorpusBuilder;
 import pl.marcinmilkowski.word_sketch.exploration.spi.ExplorationService;
 import pl.marcinmilkowski.word_sketch.exploration.SemanticFieldExplorer;
 import pl.marcinmilkowski.word_sketch.indexer.blacklab.BlackLabConllUIndexer;
 import pl.marcinmilkowski.word_sketch.indexer.blacklab.ConlluConverter;
 import pl.marcinmilkowski.word_sketch.query.BlackLabQueryExecutor;
 import pl.marcinmilkowski.word_sketch.query.QueryExecutor;
+import pl.marcinmilkowski.word_sketch.terminology.ArticleMetadata;
+import pl.marcinmilkowski.word_sketch.terminology.TermCandidate;
+import pl.marcinmilkowski.word_sketch.terminology.TermExtractor;
+import pl.marcinmilkowski.word_sketch.terminology.TermFrameConfig;
+import pl.marcinmilkowski.word_sketch.terminology.TermRequest;
+import pl.marcinmilkowski.word_sketch.terminology.TermResult;
 
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -27,9 +42,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * BlackLab provides native CoNLL-U dependency indexing and CQL query support.
  *
  * Commands:
+ *   build-articles --conllu tagged.conllu --xml-dir jats/ --output articles/
  *   blacklab-index --input corpus.conllu --output data/index/
  *   blacklab-query --index data/index/ --lemma theory --deprel amod
- *   server --index data/index/ --port 8080
+ *   terms --index data/index/ --out terms.tsv
+ *   server --index data/index/ --port 8080 [--articles articles.tsv]
  */
 public class Main {
 
@@ -45,11 +62,17 @@ public class Main {
             String command = args[0].toLowerCase();
 
             switch (command) {
+                case "build-articles":
+                    handleBuildArticlesCommand(args);
+                    break;
                 case "blacklab-index":
                     handleBlackLabIndexCommand(args);
                     break;
                 case "blacklab-query":
                     handleBlackLabQueryCommand(args);
+                    break;
+                case "terms":
+                    handleTermsCommand(args);
                     break;
                 case "server":
                     handleBlackLabServerCommand(args);
@@ -73,8 +96,16 @@ public class Main {
             Usage: java -jar concept-sketch.jar <command> [options]
 
             Commands:
-              blacklab-index --input <file.conllu> --output <index-dir>
+              build-articles --conllu <tagged.conllu> --xml-dir <jats-dir> --output <dir>
+                  Split a tagged article stream into one CoNLL-U file per article, with
+                  section and metadata from the JATS originals as sentence comments;
+                  writes <dir>/articles.tsv. Index <dir> with blacklab-index.
+
+              blacklab-index --input <file.conllu|chunk-dir> --output <index-dir>
                   Index a CoNLL-U file with BlackLab
+                  Options:
+                    --format-dir <dir> Directory with the .blf.yaml files (default: .)
+                    --chunk-dir <dir>  Keep chunk files here instead of a temp dir
 
               blacklab-query --index <dir> --lemma <word> [--deprel <rel>]
                   Query the index for collocations
@@ -83,8 +114,19 @@ public class Main {
                     --min-logdice <n>  Minimum logDice score (default: 0)
                     --limit <n>      Max results (default: 20)
 
-              server --index <dir> [--port <port>]
-                  Start REST API server
+              terms --index <dir> --out <terms.tsv> [--articles <articles.tsv>] [--frames as,this]
+                  Extract and rank term candidates (frames, nested C-value, dispersion)
+                  Options:
+                    --articles <file>      Article metadata (default: <index>/articles.tsv if present)
+                    --frames <names>       Comma-separated frame names (default: all)
+                    --min-docs <n>         Minimum documents per candidate (default: 3)
+                    --top <n>              Candidates to write (default: 500)
+                    --stratum <1|2|3>      One length stratum only (default: fused list)
+                    --group <column>       Metadata column for dispersion (default: specialty)
+                    --include-backmatter   Also search acknowledgements, funding and notes
+
+              server --index <dir> [--port <port>] [--articles <articles.tsv>]
+                  Start REST API server (also serves /api/terms)
 
             Examples:
               # Tag corpus with Stanza (Python required)
@@ -108,40 +150,72 @@ public class Main {
             """);
     }
 
+    private static void handleBuildArticlesCommand(String[] args) throws IOException {
+        Map<String, String> params = parseCommandArguments(args, "build-articles");
+        String conllu = getParam(params, "--conllu");
+        String xmlDir = getParam(params, "--xml-dir");
+        String output = getParam(params, "--output", "-o");
+        if (conllu == null || xmlDir == null || output == null) {
+            System.err.println("Error: --conllu, --xml-dir and --output are required");
+            return;
+        }
+        ArticleCorpusBuilder.Report report =
+                new ArticleCorpusBuilder(Paths.get(xmlDir)).build(Paths.get(conllu), Paths.get(output));
+        System.out.printf("Articles: %d, matched to JATS: %d, without JATS: %d, JATS without article: %d%n",
+                report.articles(), report.matched(), report.unmatchedTitles().size(), report.unusedXml().size());
+    }
+
     private static void handleBlackLabIndexCommand(String[] args) throws IOException {
         Map<String, String> params = parseCommandArguments(args, "blacklab-index");
         String inputPath = getParam(params, "--input", "-i");
         String outputPath = getParam(params, "--output", "-o");
         String formatDir = getParam(params, "--format-dir");
         if (formatDir == null) formatDir = ".";
+        String chunkDirParam = getParam(params, "--chunk-dir");
 
         if (inputPath == null || outputPath == null) {
             System.err.println("Error: --input and --output are required");
-            System.err.println("Usage: blacklab-index --input corpus.conllu --output index-dir/ [--format-dir .]");
+            System.err.println("Usage: blacklab-index --input corpus.conllu --output index-dir/ "
+                + "[--format-dir .] [--chunk-dir dir]");
             return;
         }
 
         logger.info("=== BlackLab Indexer ===");
         logger.info("Input:      {}", inputPath);
         logger.info("Output:     {}", outputPath);
+        logger.info("Format:     {}", FORMAT_DEPS);
         logger.info("Format dir: {}", formatDir);
 
-        // Step 1: Convert CoNLL-U → WPL chunk files (BlackLab indexes one file = one document)
-        logger.info("Step 1/2: Converting CoNLL-U → WPL chunks (10 000 sentences/file)...");
-        Path wplTempDir = Files.createTempDirectory("conllu_wpl_");
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> deleteRecursively(wplTempDir)));
-        ConlluConverter.ConversionStats stats = ConlluConverter.convertConlluToWplChunks(Paths.get(inputPath), wplTempDir, 10_000);
-        long sentenceCount = stats.sentences();
-        long tokenCount = stats.tokens();
-        long chunkFileCount = stats.chunks();
-        logger.info("  → {} sentences, {} tokens in {} chunk files", sentenceCount, tokenCount, chunkFileCount);
+        Path input = Paths.get(inputPath);
+        Path toIndex;
+        if (Files.isDirectory(input)) {
+            // Already chunked (one file = one BlackLab document): index as is
+            logger.info("Input is a directory; indexing its files without conversion");
+            toIndex = input;
+        } else {
+            // Step 1: split into chunk files (BlackLab indexes one file = one document)
+            Path chunkDir;
+            if (chunkDirParam != null) {
+                chunkDir = Files.createDirectories(Paths.get(chunkDirParam));
+            } else {
+                chunkDir = Files.createTempDirectory("conllu_chunks_");
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> deleteRecursively(chunkDir)));
+            }
+            logger.info("Step 1/2: Splitting CoNLL-U into chunks (10 000 sentences/file) in {}...", chunkDir);
+            ConlluConverter.ConversionStats stats = ConlluConverter.splitConlluChunks(input, chunkDir, 10_000);
+            logger.info("  → {} sentences, {} tokens in {} chunk files",
+                stats.sentences(), stats.tokens(), stats.chunks());
+            toIndex = chunkDir;
+        }
 
         // Step 2: Index the chunk directory with BlackLab (registers format from formatDir internally)
         logger.info("Step 2/2: Indexing with BlackLab...");
-        try (BlackLabConllUIndexer indexer = new BlackLabConllUIndexer(outputPath, "conllu-sentences", formatDir)) {
-            indexer.indexFile(wplTempDir.toString());
+        try (BlackLabConllUIndexer indexer = new BlackLabConllUIndexer(outputPath, FORMAT_DEPS, formatDir)) {
+            indexer.indexFile(toIndex.toString());
         }
     }
+
+    private static final String FORMAT_DEPS = "conllu-deps";
 
     private static void deleteRecursively(Path dir) {
         try (var stream = Files.walk(dir)) {
@@ -177,7 +251,7 @@ public class Main {
 
         try (QueryExecutor executor = new BlackLabQueryExecutor(indexPath)) {
             var results = deprel != null
-                ? executor.executeDependencyPattern(lemma, deprel, minLogDice, limit, null)
+                ? executor.executeDependencyPattern(lemma, deprel, minLogDice, limit)
                 : executor.executeCollocations(lemma, "[]", minLogDice, limit);
 
             if (results.isEmpty()) {
@@ -196,6 +270,56 @@ public class Main {
                 );
             }
         }
+    }
+
+    private static void handleTermsCommand(String[] args) throws IOException {
+        boolean includeBackmatter = Arrays.asList(args).contains("--include-backmatter");
+        String[] valued = Arrays.stream(args).filter(a -> !a.equals("--include-backmatter")).toArray(String[]::new);
+        Map<String, String> params = parseCommandArguments(valued, "terms");
+        String indexPath = getParam(params, "--index", "-i");
+        String out = getParam(params, "--out", "-o");
+        if (indexPath == null || out == null) {
+            System.err.println("Error: --index and --out are required");
+            return;
+        }
+        TermRequest request = TermRequest.defaults()
+                .withMinDocs(parseIntParam(params, "--min-docs", 3))
+                .withTop(parseIntParam(params, "--top", 500))
+                .withGroupField(getParam(params, "--group") != null ? getParam(params, "--group") : "specialty");
+        if (getParam(params, "--stratum") != null) request = request.withStratum(parseIntParam(params, "--stratum", 0));
+        if (getParam(params, "--frames") != null) request = request.withFrames(Set.of(getParam(params, "--frames").split(",")));
+        if (includeBackmatter) request = request.withSections(Set.of());
+
+        BlackLabIndex index = BlackLab.open(new File(indexPath));
+        try {
+            TermResult result = termExtractor(index, indexPath, getParam(params, "--articles")).extract(request);
+            Files.writeString(Paths.get(out), termsTsv(result.candidates()));
+            System.out.printf("%d candidates from %d frame hits in %d ms -> %s%n",
+                    result.candidates().size(), result.hits(), result.millis(), out);
+        } finally {
+            index.close();
+        }
+    }
+
+    /** Extractor over {@code index}; metadata comes from {@code articles}, else from {@code <index>/articles.tsv} if present. */
+    private static TermExtractor termExtractor(BlackLabIndex index, String indexPath, String articles) throws IOException {
+        Path tsv = articles != null ? Paths.get(articles) : Paths.get(indexPath, "articles.tsv");
+        ArticleMetadata metadata = articles != null || Files.exists(tsv) ? ArticleMetadata.load(tsv, index) : null;
+        return new TermExtractor(index, TermFrameConfig.loadDefault().frames(), metadata);
+    }
+
+    private static String termsTsv(List<TermCandidate> candidates) {
+        List<String> lines = new ArrayList<>(List.of("term\tlength\tfrequency\tdocuments\tcValue\tdispersion\tframes\texample1"));
+        for (TermCandidate c : candidates) {
+            String frames = c.frameCounts().entrySet().stream()
+                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                    .map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.joining(";"));
+            String example = c.examples().isEmpty() ? "" : c.examples().get(0).text().replaceAll("\\s+", " ");
+            lines.add(String.join("\t", c.term(), String.valueOf(c.length()), String.valueOf(c.frequency()),
+                    String.valueOf(c.documents()), String.format(java.util.Locale.ROOT, "%.4f", c.cValue()),
+                    String.format(java.util.Locale.ROOT, "%.4f", c.dispersion()), frames, example));
+        }
+        return String.join("\n", lines) + "\n";
     }
 
     private static void handleBlackLabServerCommand(String[] args) throws IOException {
@@ -222,7 +346,7 @@ public class Main {
         logger.info("Index: {}", indexPath);
         logger.info("Port: {}", port);
 
-        QueryExecutor executor = new BlackLabQueryExecutor(indexPath);
+        BlackLabQueryExecutor executor = new BlackLabQueryExecutor(indexPath);
 
         // Load grammar configuration (required).
         // Override the config path via system property: -Dgrammar.config=path/to/relations.json
@@ -259,6 +383,7 @@ public class Main {
 
         WordSketchApiServer server = new WordSketchApiServer(executor, new SemanticFieldExplorer(executor, grammarConfig), port, grammarConfig);
         serverHolder.set(server);
+        server.enableTerms(termExtractor(executor.index(), indexPath, getParam(params, "--articles")));
 
         server.start();
 
@@ -316,4 +441,4 @@ public class Main {
             throw new AssertionError("unreachable");
         }
     }
-}
+}

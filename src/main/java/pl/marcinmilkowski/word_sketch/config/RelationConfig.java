@@ -32,6 +32,8 @@ public record RelationConfig(
     PosGroup collocatePosGroup
 ) {
     private static final Pattern DEPREL_PATTERN = Pattern.compile("deprel=[\"']([^\"']+)[\"']");
+    /** BCQL dependency-arc operator, e.g. {@code -amod->} or {@code -nsubj:pass->}. */
+    private static final Pattern ARC_PATTERN = Pattern.compile("-([A-Za-z][A-Za-z_:]*)->");
 
     /**
      * Returns the relation type wrapped in an Optional; empty when the grammar JSON omitted
@@ -80,7 +82,12 @@ public record RelationConfig(
         if (relationType().orElse(null) != RelationType.DEP) {
             return null;
         }
-        // Look for deprel="xxx" or deprel='xxx' attribute constraint
+        // Prefer the first dependency-arc operator (e.g. "-amod->"): the relation linking head and collocate
+        Matcher arc = ARC_PATTERN.matcher(pattern);
+        if (arc.find()) {
+            return arc.group(1);
+        }
+        // Legacy surface approximation: deprel="xxx" or deprel='xxx' attribute constraint
         Matcher m = DEPREL_PATTERN.matcher(pattern);
         if (m.find()) {
             return m.group(1);

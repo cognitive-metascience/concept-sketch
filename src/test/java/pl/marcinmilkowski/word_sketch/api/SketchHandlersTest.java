@@ -44,8 +44,7 @@ class SketchHandlersTest {
                     String pattern, double minLogDice, int maxResults) { return List.of(stub); }
             @Override
             public List<WordSketchResult> executeDependencyPattern(
-                    String lemma, String deprel, double minLogDice, int maxResults,
-                    String headPosConstraint) { return List.of(stub); }
+                    String lemma, String deprel, double minLogDice, int maxResults) { return List.of(stub); }
         };
     }
 

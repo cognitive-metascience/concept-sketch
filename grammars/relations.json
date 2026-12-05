@@ -330,7 +330,7 @@
       "id": "dep_nsubj",
       "name": "Dependency: nominal subject",
       "description": "Verb with its nominal subject (e.g., 'theory explains')",
-      "pattern": "2:[xpos=\"NN.*\" & deprel=\"nsubj\"] 1:[xpos=\"VB.*\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -nsubj-> 2:[xpos=\"NN.*\"]",
       "default_slop": 8,
       "relation_type": "DEP"
     },
@@ -338,7 +338,7 @@
       "id": "dep_nsubj_pass",
       "name": "Dependency: passive nominal subject",
       "description": "Verb with its passive nominal subject (e.g., 'theory is studied', 'article was submitted')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"NN.*\" & deprel=\"nsubj:pass\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -nsubj:pass-> 2:[xpos=\"NN.*\"]",
       "default_slop": 8,
       "relation_type": "DEP"
     },
@@ -346,7 +346,7 @@
       "id": "dep_obj",
       "name": "Dependency: direct object",
       "description": "Verb with its direct object (e.g., 'explain theory')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"NN.*\" & deprel=\"obj\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -obj-> 2:[xpos=\"NN.*\"]",
       "default_slop": 8,
       "relation_type": "DEP"
     },
@@ -354,7 +354,7 @@
       "id": "dep_iobj",
       "name": "Dependency: indirect object",
       "description": "Verb with its indirect object (e.g., 'give me')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"NN.*|PRP\" & deprel=\"iobj\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -iobj-> 2:[xpos=\"NN.*|PRP.*\"]",
       "default_slop": 5,
       "relation_type": "DEP"
     },
@@ -362,7 +362,7 @@
       "id": "dep_obl",
       "name": "Dependency: oblique nominal",
       "description": "Verb with its oblique argument — prepositional object (e.g., 'depend on theory', 'contribute to X')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"NN.*\" & deprel=\"obl\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -obl-> 2:[xpos=\"NN.*\"]",
       "default_slop": 10,
       "relation_type": "DEP"
     },
@@ -370,7 +370,7 @@
       "id": "dep_obl_agent",
       "name": "Dependency: passive agent (by-phrase)",
       "description": "Passive verb with its by-phrase agent (e.g., 'developed by researchers')",
-      "pattern": "1:[xpos=\"VBN\"] 2:[xpos=\"NN.*\" & deprel=\"obl:agent\"]",
+      "pattern": "1:[xpos=\"VBN\"] -obl:agent-> 2:[xpos=\"NN.*\"]",
       "default_slop": 5,
       "relation_type": "DEP"
     },
@@ -378,7 +378,7 @@
       "id": "dep_amod",
       "name": "Dependency: adjectival modifier",
       "description": "Noun with its adjectival modifier (e.g., 'big theory')",
-      "pattern": "1:[xpos=\"NN.*\"] 2:[xpos=\"JJ.*\" & deprel=\"amod\"]",
+      "pattern": "1:[xpos=\"NN.*\"] -amod-> 2:[xpos=\"JJ.*\"]",
       "default_slop": 3,
       "relation_type": "DEP"
     },
@@ -386,7 +386,7 @@
       "id": "dep_case",
       "name": "Dependency: case marker",
       "description": "Noun with its case marker/preposition (e.g., 'theory of')",
-      "pattern": "1:[xpos=\"NN.*\"] 2:[xpos=\"IN\" & deprel=\"case\"]",
+      "pattern": "1:[xpos=\"NN.*\"] -case-> 2:[xpos=\"IN\"]",
       "default_slop": 3,
       "relation_type": "DEP"
     },
@@ -394,7 +394,7 @@
       "id": "dep_nmod",
       "name": "Dependency: nominal modifier",
       "description": "Noun with its nominal modifier (e.g., 'government policy')",
-      "pattern": "1:[xpos=\"NN.*\"] 2:[xpos=\"NN.*\" & deprel=\"nmod\"]",
+      "pattern": "1:[xpos=\"NN.*\"] -nmod-> 2:[xpos=\"NN.*\"]",
       "default_slop": 5,
       "relation_type": "DEP"
     },
@@ -402,7 +402,7 @@
       "id": "dep_nmod_poss",
       "name": "Dependency: possessive modifier",
       "description": "Noun with its possessive modifier (e.g., \"Darwin's theory\", \"its assumption\")",
-      "pattern": "1:[xpos=\"NN.*\"] 2:[xpos=\"NN.*|PRP\" & deprel=\"nmod:poss\"]",
+      "pattern": "1:[xpos=\"NN.*\"] -nmod:poss-> 2:[xpos=\"NN.*|PRP.*\"]",
       "default_slop": 3,
       "relation_type": "DEP"
     },
@@ -410,7 +410,7 @@
       "id": "dep_compound",
       "name": "Dependency: compound",
       "description": "Noun in compound with head noun (e.g., 'coffee house', 'null hypothesis')",
-      "pattern": "1:[xpos=\"NN.*\"] 2:[xpos=\"NN.*\" & deprel=\"compound\"]",
+      "pattern": "1:[xpos=\"NN.*\"] -compound-> 2:[xpos=\"NN.*\"]",
       "default_slop": 2,
       "relation_type": "DEP"
     },
@@ -418,7 +418,7 @@
       "id": "dep_appos",
       "name": "Dependency: appositional modifier",
       "description": "Noun with its appositive (e.g., 'Darwin, the naturalist', 'NHST, an example')",
-      "pattern": "1:[xpos=\"NN.*\"] 2:[xpos=\"NN.*\" & deprel=\"appos\"]",
+      "pattern": "1:[xpos=\"NN.*\"] -appos-> 2:[xpos=\"NN.*\"]",
       "default_slop": 8,
       "relation_type": "DEP"
     },
@@ -426,7 +426,7 @@
       "id": "dep_acl_relcl",
       "name": "Dependency: relative clause modifier",
       "description": "Noun with its relative clause verb (e.g., 'the theory that explains', 'questions that humans have pondered')",
-      "pattern": "1:[xpos=\"NN.*\"] 2:[xpos=\"VB.*\" & deprel=\"acl:relcl\"]",
+      "pattern": "1:[xpos=\"NN.*\"] -acl:relcl-> 2:[xpos=\"VB.*\"]",
       "default_slop": 12,
       "relation_type": "DEP"
     },
@@ -434,7 +434,7 @@
       "id": "dep_acl",
       "name": "Dependency: clausal modifier of noun",
       "description": "Noun with its non-relative clausal modifier (e.g., 'a method used in experiments', 'ability to learn')",
-      "pattern": "1:[xpos=\"NN.*\"] 2:[xpos=\"VB.*\" & deprel=\"acl\"]",
+      "pattern": "1:[xpos=\"NN.*\"] -acl-> 2:[xpos=\"VB.*\"]",
       "default_slop": 8,
       "relation_type": "DEP"
     },
@@ -442,7 +442,7 @@
       "id": "dep_conj_n",
       "name": "Dependency: coordinated nouns",
       "description": "Noun with its coordinated noun (e.g., 'theory and practice', 'traditions and practices')",
-      "pattern": "1:[xpos=\"NN.*\"] 2:[xpos=\"NN.*\" & deprel=\"conj\"]",
+      "pattern": "1:[xpos=\"NN.*\"] -conj-> 2:[xpos=\"NN.*\"]",
       "default_slop": 5,
       "relation_type": "DEP"
     },
@@ -450,7 +450,7 @@
       "id": "dep_conj_v",
       "name": "Dependency: coordinated verbs",
       "description": "Verb with its coordinated verb (e.g., 'analyze and interpret', 'revisit and determine')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"VB.*\" & deprel=\"conj\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -conj-> 2:[xpos=\"VB.*\"]",
       "default_slop": 5,
       "relation_type": "DEP"
     },
@@ -458,7 +458,7 @@
       "id": "dep_advmod",
       "name": "Dependency: adverbial modifier",
       "description": "Verb/adjective with its adverbial modifier (e.g., 'quickly run', 'increasingly challenged')",
-      "pattern": "1:[xpos=\"VB.*|JJ.*\"] 2:[xpos=\"RB.*\" & deprel=\"advmod\"]",
+      "pattern": "1:[xpos=\"VB.*|JJ.*\"] -advmod-> 2:[xpos=\"RB.*\"]",
       "default_slop": 3,
       "relation_type": "DEP"
     },
@@ -466,7 +466,7 @@
       "id": "dep_aux",
       "name": "Dependency: auxiliary",
       "description": "Verb with its auxiliary (e.g., 'will explain', 'can benefit')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"MD|VB.*\" & deprel=\"aux\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -aux-> 2:[xpos=\"MD|VB.*\"]",
       "default_slop": 3,
       "relation_type": "DEP"
     },
@@ -474,7 +474,7 @@
       "id": "dep_aux_pass",
       "name": "Dependency: passive auxiliary",
       "description": "Passive verb with its passive auxiliary (e.g., 'is studied', 'was developed', 'being challenged')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"VB.*\" & deprel=\"aux:pass\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -aux:pass-> 2:[xpos=\"VB.*\"]",
       "default_slop": 3,
       "relation_type": "DEP"
     },
@@ -482,7 +482,7 @@
       "id": "dep_cop",
       "name": "Dependency: copula",
       "description": "Noun/adjective with its copula (e.g., 'is important', 'are optimists')",
-      "pattern": "1:[xpos=\"NN.*|JJ.*\"] 2:[xpos=\"VB.*\" & deprel=\"cop\"]",
+      "pattern": "1:[xpos=\"NN.*|JJ.*\"] -cop-> 2:[xpos=\"VB.*\"]",
       "default_slop": 5,
       "relation_type": "DEP"
     },
@@ -490,7 +490,7 @@
       "id": "dep_mark",
       "name": "Dependency: marker",
       "description": "Verb with its subordinating marker (e.g., 'to explain', 'that works')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"IN|TO\" & deprel=\"mark\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -mark-> 2:[xpos=\"IN|TO\"]",
       "default_slop": 3,
       "relation_type": "DEP"
     },
@@ -498,7 +498,7 @@
       "id": "dep_ccomp",
       "name": "Dependency: clausal complement",
       "description": "Verb/adjective with its clausal complement (e.g., 'believe that X', 'able to gain')",
-      "pattern": "1:[xpos=\"VB.*|JJ.*\"] 2:[xpos=\"VB.*|JJ.*\" & deprel=\"ccomp\"]",
+      "pattern": "1:[xpos=\"VB.*|JJ.*\"] -ccomp-> 2:[xpos=\"VB.*|JJ.*\"]",
       "default_slop": 8,
       "relation_type": "DEP"
     },
@@ -506,7 +506,7 @@
       "id": "dep_ccomp_adj",
       "name": "Dependency: clausal complement of adjective",
       "description": "Adjective with its clausal complement (e.g., 'happy that...', 'certain that...', 'able to...')",
-      "pattern": "1:[xpos=\"JJ.*\"] 2:[xpos=\"VB.*|JJ.*\" & deprel=\"ccomp\"]",
+      "pattern": "1:[xpos=\"JJ.*\"] -ccomp-> 2:[xpos=\"VB.*|JJ.*\"]",
       "default_slop": 8,
       "relation_type": "DEP"
     },
@@ -514,7 +514,7 @@
       "id": "dep_xcomp",
       "name": "Dependency: open clausal complement",
       "description": "Verb with its open clausal complement (e.g., 'try to explain', 'hope to gain')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"VB.*|JJ.*\" & deprel=\"xcomp\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -xcomp-> 2:[xpos=\"VB.*|JJ.*\"]",
       "default_slop": 5,
       "relation_type": "DEP"
     },
@@ -522,7 +522,7 @@
       "id": "dep_compound_prt",
       "name": "Dependency: phrasal verb particle",
       "description": "Verb with its phrasal particle (e.g., 'give up', 'carry out', 'break down')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"RP\" & deprel=\"compound:prt\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -compound:prt-> 2:[xpos=\"RP\"]",
       "default_slop": 3,
       "relation_type": "DEP"
     },
@@ -530,7 +530,7 @@
       "id": "dep_flat",
       "name": "Dependency: flat multiword expression",
       "description": "Flat multiword expression (e.g., 'New York', 'null hypothesis')",
-      "pattern": "1:[xpos=\"NNP\"] 2:[xpos=\"NNP\" & deprel=\"flat\"]",
+      "pattern": "1:[xpos=\"NNP\"] -flat-> 2:[xpos=\"NNP\"]",
       "default_slop": 2,
       "relation_type": "DEP"
     },
@@ -538,7 +538,7 @@
       "id": "dep_pred_adj",
       "name": "Dependency: predicative adjective",
       "description": "Noun with its predicative adjective via copula (e.g., 'accuracy is comparable', 'assumptions are valid')",
-      "pattern": "1:[xpos=\"NN.*\"] [xpos=\"VB.*\" & deprel=\"cop\"] 2:[xpos=\"JJ.*\" & deprel=\"ccomp\"]",
+      "pattern": "2:[xpos=\"JJ.*\"] -nsubj-> 1:[xpos=\"NN.*\"] ; -cop-> []",
       "default_slop": 5,
       "relation_type": "DEP"
     },
@@ -546,7 +546,7 @@
       "id": "dep_xcomp_pred_adj",
       "name": "Dependency: adjectival open complement",
       "description": "Verb with adjectival xcomp (e.g., 'consider important', 'find useful')",
-      "pattern": "1:[xpos=\"VB.*\"] 2:[xpos=\"JJ.*\" & deprel=\"xcomp\"]",
+      "pattern": "1:[xpos=\"VB.*\"] -xcomp-> 2:[xpos=\"JJ.*\"]",
       "default_slop": 5,
       "relation_type": "DEP",
       "dual": false

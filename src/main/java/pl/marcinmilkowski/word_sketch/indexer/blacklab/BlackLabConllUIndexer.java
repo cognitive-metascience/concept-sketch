@@ -6,6 +6,11 @@ import nl.inl.blacklab.search.BlackLab;
 import nl.inl.blacklab.search.BlackLabIndexWriter;
 import nl.inl.blacklab.index.Indexer;
 import nl.inl.blacklab.index.IndexListener;
+import nl.inl.blacklab.index.IndexSource;
+import nl.inl.blacklab.index.IndexSourceTypeFile;
+import nl.inl.blacklab.plugins.FileConverter;
+import nl.inl.blacklab.plugins.param.PluginParams;
+import nl.inl.util.fileprocessor.FileIterator;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +33,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public class BlackLabConllUIndexer implements AutoCloseable {
 
     private static final Logger logger = LoggerFactory.getLogger(BlackLabConllUIndexer.class);
+
+    private static final String CONLLU_GLOB = "*.conllu";
 
     private final BlackLabIndexWriter indexWriter;
     private final Indexer indexer;
@@ -60,7 +67,7 @@ public class BlackLabConllUIndexer implements AutoCloseable {
      * is not required — the constructor does it internally.
      *
      * @param indexPath  path to the BlackLab index directory (created if absent)
-     * @param formatName name of the BlackLab format to use (e.g. {@code "conllu-sentences"})
+     * @param formatName name of the BlackLab format to use (e.g. {@code "conllu-deps"})
      * @param formatDir  directory containing the {@code .blf.yaml} format definition file
      * @throws IOException if the index directory cannot be created or the index cannot be opened
      */
@@ -110,7 +117,8 @@ public class BlackLabConllUIndexer implements AutoCloseable {
 
     /**
      * Index a CoNLL-U file or directory path.
-     * Both file and directory inputs are supported; directory inputs are recursed automatically.
+     * Both file and directory inputs are supported; directory inputs are recursed automatically
+     * and only files matching {@code *.conllu} are indexed.
      */
     public void indexFile(String conlluPath) throws IOException {
         Path path = Paths.get(conlluPath);
@@ -119,8 +127,9 @@ public class BlackLabConllUIndexer implements AutoCloseable {
             throw new IOException("File not found: " + conlluPath);
         }
 
-        // Index the file
-        indexer.index(path.toFile());
+        IndexSource source = new IndexSourceTypeFile().get(path.toString(), PluginParams.NONE);
+        source.setFileIteratorSettings(new FileIterator.FileIteratorSettings(true, false, Files.isDirectory(path) ? CONLLU_GLOB : "*"));
+        indexer.index(source, FileConverter.ExtraConverters.NONE);
     }
 
     @Override

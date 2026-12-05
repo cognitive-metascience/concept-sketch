@@ -112,9 +112,28 @@ final class HttpApiUtils {
         }
     }
 
-    /** Sets {@code Access-Control-Allow-Origin} from the value captured at startup. */
+    /** Scheme, loopback host and optional port; nothing may follow the host but a port. */
+    private static final java.util.regex.Pattern LOOPBACK_ORIGIN =
+            java.util.regex.Pattern.compile("https?://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d{1,5})?");
+
+    /**
+     * The allow-origin for one request: the {@code cors.allow.origin} property when set;
+     * otherwise the request's own origin when it is a loopback address on any port (so the
+     * page works from {@code localhost:3000}, {@code 127.0.0.1:3000} or an editor's preview
+     * server alike); otherwise {@link #DEFAULT_CORS_ALLOW_ORIGIN}.
+     */
+    static String corsAllowOrigin(String requestOrigin) {
+        String configured = System.getProperty("cors.allow.origin");
+        if (configured != null) return configured;
+        if (requestOrigin != null && LOOPBACK_ORIGIN.matcher(requestOrigin).matches()) return requestOrigin;
+        return DEFAULT_CORS_ALLOW_ORIGIN;
+    }
+
+    /** Sets {@code Access-Control-Allow-Origin} for this request and marks the response as varying by origin. */
     private static void setCorsHeader(HttpExchange exchange) {
-        exchange.getResponseHeaders().set("Access-Control-Allow-Origin", corsAllowOrigin());
+        exchange.getResponseHeaders().set("Access-Control-Allow-Origin",
+                corsAllowOrigin(exchange.getRequestHeaders().getFirst("Origin")));
+        exchange.getResponseHeaders().set("Vary", "Origin");
     }
 
     static void sendJsonResponse(@NonNull HttpExchange exchange, @NonNull Object data) throws IOException {

@@ -1,25 +1,41 @@
 # ConceptSketch
 
-A high-performance corpus-based collocation analysis tool built on [BlackLab](https://blacklab.ivdnt.org/) corpus search software (which relies on Apache Lucene). This project implements word and dependecy sketch functionality (grammatical relations and collocations), semantic field exploration, and conceptual mining for corpus linguistics research and NLP applications.
+ConceptSketch is a corpus tool for studying how concepts are used in text. It runs on
+[BlackLab 5](https://blacklab.ivdnt.org/), the corpus search engine built on Apache Lucene,
+and offers:
+
+- word sketches from surface patterns and dependency parses;
+- semantic field exploration;
+- terminology extraction;
+- a web interface that combines them.
+
+It was built for the language of scientific articles. It works with any corpus in CoNLL-U format.
 
 ## Features
 
-- **Fast Collocation Analysis**: O(1) instant lookup with precomputed collocations
-- **BCQL Grammar**: 40+ grammatical relations defined as BCQL numbered-label patterns (`1:`, `2:`), covering surface patterns and dependency relations
-- **logDice Scoring**: Association strength metric (0-14 scale)
-- **Dependency Sketches**: 20 dependency-based relations (nsubj, obj, amod, obl, conj, etc.) leveraging CoNLL-U dependency parses
-- **Concordance Examples**: View real corpus sentences for any word pair with highlighting
-- **REST API**: HTTP server with 14+ endpoints for sketches, semantic field exploration, concordance, and visualization
-- **Web Interface**: Interactive Semantic Field Explorer with D3.js visualization
-- **Multi-Seed Exploration**: Explore semantic fields using multiple seed words
+- **Word sketches**: 41 surface relations and 28 dependency relations, written as BCQL patterns in
+  `grammars/relations.json` and scored by logDice.
+- **Dependency queries**: arcs from the parse can be queried directly, e.g.
+  `[lemma="hypothesis"] -amod-> []`, through BlackLab's relation search.
+- **Article corpora**: a converter splits a tagged stream of journal articles into one document
+  per article. It adds section labels (abstract, introduction, methods, results, discussion,
+  conclusion, back matter) and article metadata taken from the JATS XML originals, so searches can
+  be restricted by section, specialty or year.
+- **Terminology extraction**: term candidates come from six dependency frames. They are ranked by
+  nested C-value, with dispersion across groups of articles and example sentences.
+- **Semantic field exploration**: from one or more seed nouns to the nouns that share their
+  collocates.
+- **Concordances**: example sentences for any word pair, and paged results for any BCQL query.
+- **REST API and web interface**: one HTTP server and a single-page D3.js application, with radial
+  plots and CSV/XML export.
 
-## Quick Start (5 minutes)
+## Quick start
 
 ### Prerequisites
 
-- Java 17+ (Java 21+ recommended)
+- Java 21
 - Maven 3.6+
-- Python 3 (for web server)
+- Python 3, to serve the web page and (optionally) to tag text with Stanza
 
 ### 1. Build
 
@@ -27,899 +43,422 @@ A high-performance corpus-based collocation analysis tool built on [BlackLab](ht
 mvn clean package
 ```
 
-## Corpus Data for Testing
+This produces `target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar`. BlackLab 5.0.0 and Lucene 9.11.1
+come from Maven Central. Run the first build online: `mvn -o` (offline) fails on any machine
+whose local repository (`~/.m2`, or `%USERPROFILE%\.m2` on Windows) does not yet hold them.
 
-You can test ConceptSketch by downloading this indexed and tagged corpus:
+### 2. Get a corpus
+
+A ready-made tagged and indexed corpus is available:
 
 - Frontiers in Psychology Corpus, <https://doi.org/10.18150/4LJ9WD>
 
-It is sufficiently large to provide interesting insights about the language of contemporary psychology (2010-2021, before the advent of AI-generated papers).
+It covers 2010–2021, before AI-generated papers became common, and is large enough to show how
+contemporary psychology uses its concepts.
 
-### 2. Create an Index
-
-#### Step 1 — Prepare a CoNLL-U corpus
-
-Tag your text with any CoNLL-U-producing tool. The project includes a **Stanza GPU script** for efficient tagging:
-
-**Option A: Use the Stanza script (recommended)**
+To index your own text, tag it first with any tool that writes CoNLL-U. The project includes a
+Stanza script that uses a GPU when one is available:
 
 ```bash
-# Download model (one-time)
-python tag_with_stanza.py --download --lang en
-
-# Tag corpus (uses GPU automatically if available)
-python tag_with_stanza.py \
-  --input corpus.txt \
-  --output corpus.conllu \
-  --lang en
+python tag_with_stanza.py --download --lang en          # one-time model download
+python tag_with_stanza.py --input corpus.txt --output corpus.conllu --lang en
 ```
 
-For GPU tuning and more options, see [STANZA_GPU.md](STANZA_GPU.md).
-
-**Option B: Use UDPipe 2 directly**
+See [STANZA_GPU.md](STANZA_GPU.md) for GPU options. UDPipe 2 works as well:
 
 ```bash
 udpipe --tokenize --tag --parse --output=conllu english.udpipe corpus.txt > corpus.conllu
 ```
 
-**Option C: Use another CoNLL-U tagger** (Stanza in Python without GPU, spaCy, etc.)
+### 3. Index
 
-#### Step 2 — Preprocess: add `<s>` sentence markers
-
-BlackLab's tabular parser requires explicit inline tags for sentence boundaries.
-The project ships a script that converts CoNLL-U blank-line sentence boundaries
-into `<s>` / `</s>` inline tags:
+Run from the project root, so that `--format-dir .` finds `conllu-deps.blf.yaml`:
 
 ```bash
-python scripts/conllu_to_wpl.py corpus.conllu corpus_s.conllu
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar blacklab-index \
+  --input corpus.conllu --output my_index/ --format-dir .
 ```
 
-Move the output file into a dedicated input directory:
+A single CoNLL-U file is split into chunks of 10,000 sentences, and each chunk becomes one
+BlackLab document; its comment lines are dropped. A directory of `.conllu` files is indexed one
+document per file, and sentence comments of the form `# key = value` become attributes of the
+sentence span. The article converter below relies on this. `--chunk-dir` keeps the chunks.
+
+### 4. Start the API server
 
 ```bash
-mkdir input_dir
-mv corpus_s.conllu input_dir/
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar server --index my_index/ --port 8080
 ```
 
-#### Step 3 — Index with BlackLab
+When the index directory contains `articles.tsv` (written by `build-articles`), the server also
+serves term extraction (`/api/terms`). `--articles <file>` points to a table elsewhere.
 
-The shaded JAR bundles BlackLab's `IndexTool`. Run it from the project root
-(so `--format-dir .` can find `conllu-sentences.blf.yaml`):
+### 5. Open the web interface
 
 ```bash
-java -cp target/concept-sketch-1.6.0-shaded.jar \
-  nl.inl.blacklab.tools.IndexTool create \
-  --format-dir . \
-  my_index/ input_dir/ conllu-sentences
-```
-
-| Argument | Meaning |
-|----------|---------|
-| `--format-dir .` | Directory containing `conllu-sentences.blf.yaml` |
-| `my_index/` | Output index directory (created automatically) |
-| `input_dir/` | Directory with preprocessed `.conllu` files |
-| `conllu-sentences` | Format name (matches the `.blf.yaml` filename) |
-
-### 3. Start API Server
-
-```bash
-# Terminal 1
-java -jar target/concept-sketch-1.6.0-shaded.jar server --index my_index/ --port 8080
-```
-
-> **CORS configuration**: By default the API allows requests from `http://localhost:3000`.
-> To allow a different origin, pass the `cors.allow.origin` JVM system property:
-> ```bash
-> java -Dcors.allow.origin=https://myapp.example.com \
->      -jar target/concept-sketch-1.6.0-shaded.jar server --index my_index/ --port 8080
-> ```
-
-Server startup output:
-```
-API server started on port 8080
-Endpoints:
-  GET  /health
-  GET  /api/sketch/{lemma}
-  GET  /api/sketch/{lemma}/{relation}
-  GET  /api/sketch/{lemma}/dep
-  GET  /api/sketch/{lemma}/dep/{deprel}
-  GET  /api/relations
-  GET  /api/relations/dep
-  GET  /api/semantic-field/explore
-  GET  /api/semantic-field/explore-multi
-  GET  /api/semantic-field/compare
-  GET  /api/semantic-field/examples
-  GET  /api/concordance/examples
-  POST /api/visual/radial
-  POST /api/bcql
-```
-
-### 4. Start Web Interface
-
-```bash
-# Terminal 2
 python -m http.server 3000 --directory webapp
 ```
 
-Open browser to: **http://localhost:3000**
+Then open <http://localhost:3000>. Any port works: the server accepts requests from pages on
+`localhost`, `127.0.0.1` or `[::1]` on any port. Serve the page over HTTP rather than opening
+`index.html` as a file, because pages loaded from `file://` are refused. To allow a page served
+from another host, set the origin explicitly:
+
+```bash
+java -Dcors.allow.origin=https://myapp.example.com \
+  -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar server --index my_index/ --port 8080
+```
+
+---
+
+## Article corpora with sections and metadata
+
+Journal articles usually exist twice: as plain text that was tagged, and as JATS XML that records
+headings, abstract, specialty and dates. `build-articles` combines the two without re-tagging:
+
+```bash
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar build-articles \
+  --conllu tagged.conllu --xml-dir jats/ --output articles/
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar blacklab-index \
+  --input articles/ --output my_index/ --format-dir .
+cp articles/articles.tsv my_index/
+```
+
+The converter:
+
+1. splits the tagged stream into articles at each article header, and matches each article to its
+   XML file by its position in the stream and a check of its title;
+2. writes one CoNLL-U file per article, named after the XML file;
+3. drops what is not prose: header fields, headings, figure and table markers, formula
+   placeholders, the specialty note, the reference list and the category line;
+4. labels every sentence with five comments: `section`, `heading`, `specialty`, `year` and
+   `category`.
+
+`section` takes one of the values `abstract`, `intro`, `methods`, `results`, `discussion`,
+`conclusion`, `backmatter` or `body`. A heading counts as a section keyword only when the keyword
+starts it, so "Experiment 2 Results" is `results`, but "Controversial Findings" is `body`. Words such
+as *General* or *Study 2* may come before the keyword. When no heading is recognised, the JATS
+`sec-type` of the top-level section decides. The abstract ends with the last sentence that occurs
+in the JATS abstract.
+
+`articles.tsv` has one row per article with these columns:
+
+| Column | Content |
+|--------|---------|
+| `file` | file name |
+| `doi` | DOI |
+| `year` | publication year |
+| `category` | article type, e.g. *Original Research* |
+| `specialty` | journal specialty, e.g. *Cognition* |
+| `sentences` | number of sentences |
+| `title` | article title |
+
+The converter reports articles without XML and XML files without an article. On the Frontiers in
+Psychology corpus, 21,082 of 21,083 articles were matched.
+
+In BCQL the sentence attributes restrict any query:
+
+```
+[lemma="limitation"] within <s section="discussion"/>
+[lemma="model"] -amod-> [] within <s specialty="Cognition" section="intro|discussion"/>
+```
+
+---
+
+## Terminology extraction
+
+Term candidates are noun phrases found in six dependency frames, defined in
+`grammars/term_frames.json`:
+
+| Frame | Pattern | Example | Hint |
+|-------|---------|---------|------|
+| `as` | noun introduced by *as* after a verb of framing or use | *treated **as** a heuristic* | link |
+| `appos` | noun in apposition | *the drift model, a **sequential sampling model*** | kind |
+| `poss` | noun possessed by a proper name | *Cronbach's **alpha coefficient*** | named |
+| `by` | noun with a named agent | *the **model** proposed by Smith* | named |
+| `this` | subject noun with a demonstrative | ***this model** predicts* | kind |
+| `than` | noun contrasted by *rather than* | *a **process** rather than a state* | contrast |
+
+The phrase is rebuilt from the parse. It takes the contiguous `compound` and `amod` modifiers of
+the head noun, keeps the modifiers as they appear in the text (lowercased), and takes the head as
+its lemma. Generic heads listed under `stopHeads` (*study*, *result*, *data*, units and statistics
+symbols, …) are dropped.
+
+- **Ranking** uses nested C-value. Every occurrence also counts for each word-suffix of its term,
+  and C(a) = (1 + ln |a|) · max(f(a) − mean f(b), 0), where b ranges over the longer candidates
+  that end in a.
+- **Length strata**: terms of one, two and three or more words are ranked separately. The default
+  list fuses the three rankings by reciprocal rank (k = 60).
+- **Thresholds**: candidates found in fewer than `minDocs` documents are dropped.
+- **Dispersion** is the entropy of the term's rate per group (its count divided by the group's
+  token total), divided by ln K. It is 1 for a term spread evenly over the groups and 0 for a term
+  confined to one group. The groups come from a column of `articles.tsv`, `specialty` by default.
+- **Back matter** (acknowledgements, funding, notes) is excluded unless requested.
+
+```bash
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar terms --index my_index/ \
+  --frames as,this --min-docs 3 --top 500 --out terms.tsv
+curl 'http://localhost:8080/api/terms?stratum=2&top=8'
+curl 'http://localhost:8080/api/terms/frames'
+```
+
+On the Frontiers corpus (159.5 million tokens), the six frames yield 1.26 million hits, and one
+request takes about 80 s on the server. Repeated requests are cached. The top two-word terms:
+
+| Term | Freq. | Docs | C-value | Dispersion | Main frames |
+|------|------:|-----:|--------:|-----------:|-------------|
+| dependent variable | 1043 | 793 | 1762.2 | 0.837 | as 879, appos 132 |
+| alpha coefficient | 990 | 491 | 1671.1 | 0.484 | poss 951, appos 36 |
+| mean age | 825 | 604 | 1395.2 | 0.653 | appos 823 |
+| effect size | 737 | 503 | 1241.4 | 0.671 | appos 366, poss 171, this 133 |
+| correlation coefficient | 562 | 439 | 944.6 | 0.845 | poss 442, appos 95 |
+
+The TSV has the columns `term`, `length`, `frequency`, `documents`, `cValue`, `dispersion`,
+`frames` and `example1`. The REST response has this form:
+`{"status":"ok","hits":…,"millis":…,"terms":[{term, length, frequency, documents, cValue, dispersion, frames, groups, examples}]}`.
+
+---
+
+## Web interface
+
+`webapp/index.html` is a single page with five tabs:
+
+1. **Word Sketch**: the collocates of a lemma in every surface relation, with filters for part of
+   speech and logDice. Clicking a collocate shows example sentences.
+2. **Dependency Sketch**: the same for dependency relations (`nsubj`, `obj`, `amod`, `obl`,
+   `conj`, …). All relations of a lemma are counted in one pass over its occurrences, read
+   from the forward index, so a full dependency sketch takes about a second instead of one
+   BlackLab query per relation. A relation pattern more complex than one arc with POS filters
+   is still sent to BlackLab.
+3. **Semantic Field Explorer**: single-seed, multi-seed and comparison modes, drawn as a
+   force-directed graph.
+4. **BCQL Query**: any BCQL query, including dependency arcs and `within` restrictions, as a
+   sortable concordance.
+5. **Terms**: term extraction with these controls:
+   - frames to search, term length, minimum documents, number of terms, grouping column and back
+     matter;
+   - a sortable, filterable table of the results;
+   - for each row, its examples and group counts, plus links to the word sketch of the head noun
+     and to a BCQL concordance of the term;
+   - CSV export.
 
 ![Screenshot of the main screen](screenshot1.png)
 
-The web interface allows to produce some radial plots for collocates:
+The Terms tab, listing two-word terms from the Frontiers corpus:
 
-![Screenshot of the plot](screenshot2.png)
+![Screenshot of the Terms tab](terms.jpeg)
 
-And you use some semantic exploration features:
+### Radial plots
+
+The collocates of any relation can be drawn as a radial plot. The collocates are ranked by score
+and laid out along a spiral, so the strongest sit nearest the centre. Circle size and depth of
+colour follow the score within the range of the plotted collocates, which keeps the differences
+visible even when the scores are close. The plot shows its title, the relation and a legend that
+names the measure and its range, so a downloaded SVG can be read on its own.
+
+The plot below shows the predicative adjectives of *model* (*the model is significant / able /
+fit / good / useful …*) in the Frontiers corpus:
+
+![Radial plot of predicative adjectives of "model"](radial-plot.svg)
+
+The Semantic Field Explorer also draws comparison plots for two nouns. Each adjective is placed by
+the difference between its logDice with the two nouns and coloured by which noun it goes with
+more. The legend names both nouns.
+
+Plots show up to 40 collocates, and the dialog sets how many. They are also available as
+`POST /api/visual/radial`, with this body:
+
+```json
+{"center": "model", "items": [{"label": "significant", "score": 5.2}],
+ "title": "…", "subtitle": "…", "scoreLabel": "logDice",
+ "mode": "signed", "positiveLabel": "more with theory", "negativeLabel": "more with model"}
+```
+
+All fields except `center` and `items` are optional. `mode`, `positiveLabel` and `negativeLabel`
+apply to comparison plots only.
+
+The Semantic Field Explorer:
 
 ![Screenshot of the Semantic Field Explorer](semantic-exploration.png)
 
-### 5. Try a Query
+---
+
+## REST API
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/health` | health check |
+| GET | `/api/sketch/{lemma}` | word sketch over all surface relations (`?pos=`, `?head_pos=`) |
+| GET | `/api/sketch/{lemma}/{relation}` | one surface relation |
+| GET | `/api/sketch/{lemma}/dep` | dependency sketch |
+| GET | `/api/sketch/{lemma}/dep/{relation}` | one dependency relation |
+| GET | `/api/relations`, `/api/relations/dep` | relation lists |
+| GET | `/api/semantic-field/explore` | single-seed exploration (`?seed=&relation=`) |
+| GET | `/api/semantic-field/explore-multi` | multi-seed exploration (`?seeds=a,b,c`) |
+| GET | `/api/semantic-field/compare` | collocate profiles of several nouns compared |
+| GET | `/api/semantic-field/examples` | examples for a seed and collocate |
+| GET | `/api/concordance/examples` | examples for a word pair (`?seed=&collocate=&relation=&top=`) |
+| POST | `/api/bcql` | any BCQL query, paged (`{"query": …, "limit": …}`) |
+| POST | `/api/visual/radial` | radial plot as SVG |
+| GET | `/api/terms` | term candidates (`frames`, `stratum`, `minDocs`, `top`, `group`, `includeBackmatter`) |
+| GET | `/api/terms/frames` | frames with their BCQL and descriptions |
+
+The sketch endpoints also export CSV and XML (`?format=csv|xml&limit=`).
+
+Examples from the Frontiers corpus:
 
 ```bash
-# Find adjectives describing "house"
-curl "http://localhost:8080/api/sketch/house"
+curl "http://localhost:8080/api/sketch/theory/noun_adj_predicates"
+#  concerned 3.11 · consistent 2.79 · correct 2.59 · able 2.58 · useful 2.43 · false 2.02   (logDice)
 
-# Get example sentences for "house" + "big"
-curl "http://localhost:8080/api/concordance/examples?seed=house&collocate=big&top=5"
+curl "http://localhost:8080/api/sketch/hypothesis/dep/dep_amod"
+#  null 10.25 · alternative 8.61 · second 8.02 · third 7.57 · first 7.47 · main 6.80
 
-# Explore semantic field from "theory" (noun_adj_predicates, alias "adj_predicate")
-curl "http://localhost:8080/api/semantic-field/explore?seed=theory&relation=adj_predicate"
+curl "http://localhost:8080/api/concordance/examples?seed=theory&collocate=correct&top=5"
 
-# Multi-seed exploration
-curl "http://localhost:8080/api/semantic-field/explore-multi?seeds=theory,model,hypothesis&top=10"
+curl -X POST http://localhost:8080/api/bcql -H 'Content-Type: application/json' \
+  -d '{"query": "[lemma=\"limitation\"] within <s section=\"discussion\"/>", "limit": 20}'
 ```
 
 ---
 
-## Core Usage
+## Grammar
 
-### Index a Corpus
-
-#### Prerequisites
-- A corpus in **CoNLL-U format** (columns: ID, FORM, LEMMA, UPOS, XPOS, FEATS, HEAD, DEPREL, DEPS, MISC)
-- The project's `conllu-sentences.blf.yaml` format file (in the project root)
-- Java 21+ and the shaded JAR (`target/concept-sketch-1.6.0-shaded.jar`)
-
-#### Step 1 — Preprocess CoNLL-U: add sentence markers
-
-BlackLab's tabular parser needs explicit `<s>` / `</s>` inline tags to index
-sentence spans. The bundled script converts CoNLL-U blank-line boundaries:
-
-```bash
-python scripts/conllu_to_wpl.py corpus.conllu corpus_s.conllu
-```
-
-What the script does:
-- Skips comment lines (`#`) and multi-word token lines (`1-2`, `1.1`, …)
-- Emits `<s>` before the first token of each sentence
-- Emits `</s>` after the last token
-- Preserves all 10 CoNLL-U columns as tab-separated values
-
-#### Step 2 — Create a BlackLab index
-
-```bash
-mkdir input_dir
-cp corpus_s.conllu input_dir/
-
-# Run from the project root (so --format-dir finds conllu-sentences.blf.yaml)
-java -cp target/concept-sketch-1.6.0-shaded.jar \
-  nl.inl.blacklab.tools.IndexTool create \
-  --format-dir . \
-  my_index/ input_dir/ conllu-sentences
-```
-
-To add more documents to an existing index later:
-
-```bash
-java -cp target/concept-sketch-1.6.0-shaded.jar \
-  nl.inl.blacklab.tools.IndexTool add \
-  --format-dir . \
-  my_index/ more_input_dir/ conllu-sentences
-```
-
-#### Indexed annotations
-
-| Annotation | Source column | Forward index |
-|------------|--------------|---------------|
-| `word`     | FORM (col 2) | ✓ |
-| `lemma`    | LEMMA (col 3) | ✓ |
-| `pos`      | UPOS (col 4) | ✓ |
-| `xpos`     | XPOS (col 5) | ✓ |
-| `deprel`   | DEPREL (col 8) | ✓ |
-| `wordnum`  | ID (col 1) | — |
-| `feats`    | FEATS (col 6) | — |
-| `head`     | HEAD (col 7) | — |
-
-### Query via Command Line
-
-```bash
-# Find all collocations for "theory"
-java -jar target/concept-sketch-1.6.0-shaded.jar \
-  blacklab-query --index my_index/ --lemma theory
-
-# Find adjectival modifiers of "theory" (deprel=amod)
-java -jar target/concept-sketch-1.6.0-shaded.jar \
-  blacklab-query --index my_index/ --lemma theory --deprel amod
-# Increase result count and filter by logDice
-java -jar target/concept-sketch-1.6.0-shaded.jar \
-  blacklab-query --index my_index/ --lemma theory \
-  --deprel nsubj --limit 50 --min-logdice 4.0
-```
-
-### Grammar Configuration
-
-The grammar configuration is externalized in JSON. Relations use **BCQL numbered-label patterns**
-where `1:` marks the head word and `2:` marks the collocate.
-
-**Config file:** `grammars/relations.json` (version 2.0)
+Relations live in `grammars/relations.json`. Each relation is a BCQL pattern in which `1:` marks
+the head and `2:` the collocate. The server renames these labels to BlackLab captures.
 
 ```json
 {
-  "version": "2.0",
-  "description": "BCQL grammar — positions derived from numbered labels (1: = head, 2: = collocate)",
-  "bcql": true,
-  "relations": [
-    {
-      "id": "noun_adj_predicates",
-      "name": "Adjectives (predicative)",
-      "description": "Adjective predicates with copula (e.g., 'hypothesis is valid')",
-      "pattern": "1:[xpos=\"NN.*\"] [lemma=\"be|appear|seem|...\"] 2:[xpos=\"JJ.*\"]",
-      "relation_type": "SURFACE",
-      "dual": false
-    },
-    {
-      "id": "noun_modifiers",
-      "name": "Modifiers (adjectives)",
-      "description": "Adjectives modifying nouns (e.g., 'big house')",
-      "pattern": "2:[xpos=\"JJ.*\"] 1:[xpos=\"NN.*\"]",
-      "relation_type": "SURFACE",
-      "dual": false
-    },
-    {
-      "id": "dep_nsubj",
-      "name": "Dependency: nominal subject",
-      "description": "Verb with its nominal subject (e.g., 'theory explains')",
-      "pattern": "2:[xpos=\"NN.*\" & deprel=\"nsubj\"] 1:[xpos=\"VB.*\"]",
-      "relation_type": "DEP"
-    },
-    ...
-  ]
-}
-```
-
-**Fields:**
-| Field | Description |
-|-------|-------------|
-| `id` | Unique relation identifier (used in API queries) |
-| `name` | Human-readable display name |
-| `description` | Natural-language explanation of the relation |
-| `pattern` | BCQL pattern with `1:` (head) and `2:` (collocate) positional labels |
-| `relation_type` | `SURFACE` or `DEP` (dependency-based) |
-| `dual` | (optional) `true` for head/collocate-symmetric relations |
-
-**Pattern syntax:**
-- `1:[xpos="NN.*"]` — head word must be a noun (XPOS tag)
-- `2:[xpos="JJ.*"]` — collocate must be an adjective
-- `[lemma="be|appear|..."]` — intervening copula (positional label omitted = not counted as head or collocate)
-- `[xpos="NN.*" & deprel="nsubj"]` — constraints combined with `&`
-
-**API endpoint:**
-
-To view active relations, use `GET /api/relations` (surface) and `GET /api/relations/dep` (dependency).
-
-To modify relations or add new ones, edit `grammars/relations.json` and restart the server.
-
-### REST API Endpoints
-
-#### Health Check
-```bash
-curl http://localhost:8080/health
-```
-
-#### Get Word Sketch
-```bash
-curl "http://localhost:8080/api/sketch/house"
-```
-
-To filter a full sketch to relations whose head is a specific POS group, use query parameters:
-
-```bash
-# Only show relations where the head is a verb
-curl "http://localhost:8080/api/sketch/theory?head_pos=verb"
-```
-
-Accepted values: `noun`, `verb`, `adj`, `adv`.
-
-Response:
-```json
+  "id": "noun_adj_predicates",
+  "name": "Adjectives (predicative)",
+  "pattern": "1:[xpos=\"NN.*\"] [lemma=\"be|appear|seem|...\"] 2:[xpos=\"JJ.*\"]",
+  "relation_type": "SURFACE"
+},
 {
-  "status": "ok",
-  "lemma": "house",
-  "patterns": {
-    "noun_modifiers": {
-      "name": "Modifiers (adjectives)",
-      "cql": "2:[xpos=\"JJ.*\"] 1:[xpos=\"NN.*\"]",
-      "total_matches": 3421,
-      "collocations": [
-        {
-          "lemma": "big",
-          "frequency": 287,
-          "logDice": 11.24,
-          "relativeFrequency": 0.084
-        }
-      ]
-    }
-  }
+  "id": "dep_nsubj",
+  "name": "Dependency: nominal subject",
+  "pattern": "1:[xpos=\"VB.*\"] -nsubj-> 2:[xpos=\"NN.*\"]",
+  "relation_type": "DEP"
 }
 ```
 
-#### Single-Seed Semantic Field Exploration
-```bash
-curl "http://localhost:8080/api/semantic-field/explore?seed=theory&relation=adj_predicate&top=15&min_logdice=2"
-```
+| Field | Meaning |
+|-------|---------|
+| `id` | identifier used in API paths |
+| `name`, `description` | labels shown in the interface |
+| `pattern` | BCQL with `1:` (head) and `2:` (collocate) |
+| `relation_type` | `SURFACE` (token sequence) or `DEP` (dependency arc) |
+| `dual` | optional; `true` for relations symmetric in head and collocate |
 
-**Common relation IDs for noun-head exploration:**
-| Relation ID | Pattern | Example |
-|-------------|---------|---------|
-| `noun_adj_predicates` | "X is ADJ" (copula) | "theory is correct" |
-| `noun_modifiers` | "ADJ X" | "correct theory" |
-| `subject_of` | "X VERB" (strict local) | "theory suggests" |
-| `noun_verbs` | "X ... VERB" (looser window) | verbs near "theory" |
-| `object_of` | "VERB X" (strict local) | "develop theory" |
-| `noun_compounds` | "X NOUN" | "theory development" |
-| `noun_prepositions` | "X PREP" | "theory of" |
+The grammar is read when the server starts, so restart the server after editing it.
 
-Any relation from `GET /api/relations` can be used. For dependency-based relations (e.g., `dep_amod`, `dep_nsubj`), use `GET /api/sketch/{lemma}/dep/{deprel}` instead.
-
-**Response:**
-```json
-{
-  "status": "ok",
-  "seed": "theory",
-  "seed_collocates": [
-    {"word": "correct", "log_dice": 4.21, "frequency": 142},
-    {"word": "practical", "log_dice": 3.73, "frequency": 98}
-  ],
-  "core_collocates": [...],
-  "discovered_nouns": [
-    {
-      "word": "development",
-      "shared_count": 5,
-      "shared_collocates": ["correct", "practical", "quantum"]
-    }
-  ]
-}
-```
-
-#### Multi-Seed Semantic Field Exploration
-```bash
-curl "http://localhost:8080/api/semantic-field/explore-multi?seeds=theory,model,hypothesis&relation=adj_predicate&top=10"
-```
-
-**Response:**
-```json
-{
-  "status": "ok",
-  "seeds": ["theory", "model", "hypothesis"],
-  "seed_collocates": [
-    {"word": "correct", "log_dice": 4.21, "frequency": 142}
-  ],
-  "seed_collocates_count": 23,
-  "core_collocates": [],
-  "common_collocates": [],
-  "common_collocates_count": 0,
-  "discovered_nouns": ["theory", "model", "hypothesis"],
-  "edges": [
-    {"source": "theory", "target": "correct", "log_dice": 4.21, "type": "SURFACE"}
-  ]
-}
-```
-
-> **Note:** All `seed_collocates` items have the same shape `{word, log_dice, frequency}` across both endpoints.
-
-#### Concordance Examples for Word Pairs
-```bash
-curl "http://localhost:8080/api/concordance/examples?seed=house&collocate=big&top=10"
-```
-
-Get actual example sentences from the corpus containing both words (lemmas). This feature validates collocations by showing real usage contexts.
-
-**How It Works:**
-1. Uses **SpanNearQuery** to efficiently find sentences where both lemmas appear within 10 words
-2. Decodes token data (word, lemma, tag, position) from **BinaryDocValues** (`tokens` field)
-3. Generates HTML with `<mark>` tags highlighting both target words
-4. Returns sentence text, highlighted HTML, and position arrays
-
-**Technical Details:**
-- The HYBRID index stores tokens as BinaryDocValues, decoded via `TokenSequenceCodec`
-- Lemma field is indexed with positions, enabling fast SpanQueries
-- No need to store lemma/word/tag as separate StoredFields - DocValues provide O(1) lookup
-- Query complexity: O(log N) for SpanQuery + O(k) for decoding k matching documents
-
-**Parameters:**
-- `seed` (required) - Headword (lemma)
-- `collocate` (required) - Collocate word (lemma)
-- `top` (optional) - Number of examples to return (default: 10)
-- `relation` (optional) - Grammatical relation ID (default: noun_adj_predicates)
-
-**Response:**
-```json
-{
-  "status": "ok",
-  "seed": "house",
-  "collocate": "big",
-  "relation": "noun_adj_predicates",
-  "top": 10,
-  "total_results": 3,
-  "examples": [
-    {
-      "sentence": "The big house! - The big house.",
-      "raw": "The big house ! - The big house ."
-    },
-    {
-      "sentence": "Houses Big and beautiful house with 4 bedrooms Houses big...",
-      "raw": "Houses Big and beautiful house with 4 bedrooms Houses big ..."
-    }
-  ]
-}
-```
-
-**Response Fields:**
-- `sentence` - Raw sentence text from the corpus
-- `raw` - Tokenized sentence (space-separated)
-
-**Use Cases:**
-- Validate collocations before citing in research
-- Understand usage contexts and frequency patterns
-- Discover idiomatic expressions and multi-word units
-- Quality check corpus tagging and lemmatization
-
-**Integration with Web UI:**
-- **Word Sketch tab**: Click any collocation word to see inline examples
-- **Semantic Field Explorer**: Click graph edges to see example sentences
-- Examples appear in expandable panels below the visualization
-- Up to 10 examples shown with "Load More" option for additional contexts
-
----
-
-## Web Interface (Semantic Field Explorer)
-
-The `webapp/` directory contains an interactive web interface built with D3.js.
-
-### Features
-
-1. **Word Sketch Search**
-   - Browse collocations for any lemma
-   - Filter by POS tags
-   - **Click any collocation to see example sentences** from the corpus
-   - Examples appear in a panel below with highlighted target words
-   - Adjust logDice thresholds
-
-2. **Single-Seed Exploration**
-   - Bootstrap from one seed word
-   - Select grammatical relation
-   - Discover semantically similar words
-   - Force-directed graph visualization
-
-3. **Multi-Seed Exploration**
-   - Explore from multiple seeds at once
-   - See all collocates per seed
-   - Identify common patterns
-   - Cluster-based semantic field analysis
-
-### Start Both Services
-
-```bash
-# Terminal 1: API Server
-java -jar target/concept-sketch-1.6.0-shaded.jar server --index <corpus_path> --port 8080
-
-# Terminal 2: Web Server
-python -m http.server 3000 --directory webapp
-
-# Open browser to http://localhost:3000
-```
-
-To configure a non-default CORS origin (e.g., for production), use the `cors.allow.origin` JVM property:
-```bash
-java -Dcors.allow.origin=https://myapp.example.com \
-    -jar target/concept-sketch-1.6.0-shaded.jar server --index <corpus_path> --port 8080
-```
-
----
-
-## CQL Pattern Syntax
-
-### Basic Patterns
+### BCQL in brief
 
 | Pattern | Meaning |
 |---------|---------|
-| `"house"` | Match lemma "house" |
-| `[tag="NN.*"]` | Match POS tag regex (nouns) |
-| `[tag="JJ"]` | Match exact POS tag |
-| `[word="the"]` | Match word form |
+| `[lemma="theory"]` | a token by lemma (values are regular expressions) |
+| `[xpos="JJ.*"]`, `[pos="NOUN"]` | Penn tag or Universal POS |
+| `[lemma="theory"] []{0,3} [xpos="JJ.*"]` | up to three tokens in between |
+| `[lemma="hypothesis"] -amod-> []` | dependency arc from head to dependent |
+| `[] -nsubj-> [lemma="model"] ; -cop-> []` | two arcs from one head |
+| `[deprel="nsubj"]` | the token's own dependency label |
+| `... within <s section="results"/>` | restriction to sentences with an attribute |
 
-### Constraints
+See [docs/BCQL_WORD_SKETCH.md](docs/BCQL_WORD_SKETCH.md) and
+[docs/BLACKLAB_API_NOTES.md](docs/BLACKLAB_API_NOTES.md).
 
-```cql
-[tag="JJ.*"]              # Adjectives (any type)
-[tag="VB.*"]              # Verbs (any type)
-[tag="NN.*"]              # Nouns
-[tag!="NN.*"]             # NOT nouns
-[tag="JJ"|tag="RB"]       # Adjectives OR adverbs
+### Indexed annotations
+
+| Annotation | CoNLL-U column | Forward index |
+|------------|----------------|:-------------:|
+| `word` | FORM (2) | ✓ |
+| `lemma` | LEMMA (3) | ✓ |
+| `pos` | UPOS (4) | ✓ |
+| `xpos` | XPOS (5) | ✓ |
+| `deprel` | DEPREL (8) | ✓ |
+| `wordnum` | ID (1) | ✓ |
+| `head` | HEAD (7) | ✓ |
+| `feats`, `deps`, `other` | FEATS, DEPS, MISC | — |
+
+Dependencies are also indexed as BlackLab relations of class `dep`, and sentences as `s` spans.
+`wordnum` and `head` are forward-indexed so that term extraction can rebuild phrases from the tree.
+
+### logDice
+
+```
+logDice = 14 + log₂(2 · f(A,B) / (f(A) + f(B)))
 ```
 
-### Distance Modifiers
-
-```cql
-[tag="JJ"]                # Adjacent (distance = 1)
-[tag="JJ"] ~ {0,3}        # Within 0-3 words
-[tag="JJ"] ~ {1,5}        # 1-5 words apart
-```
-
-### Examples
-
-```cql
-# Adjectives modifying a noun
-[tag="jj.*"]
-
-# Verbs taking noun as object
-[tag="vb.*"]
-
-# Adjectives within 3 words
-[tag="jj.*"] ~ {0,3}
-```
+f(A,B) is the frequency of the pair in the relation, and f(A) and f(B) are the corpus
+frequencies of head and collocate. The maximum is 14. The score does not depend on corpus size,
+so it can be compared across corpora.
 
 ---
 
-## Architecture
-
-### Query Pipeline
+## Command line
 
 ```
-User Input
-    ↓
-Grammar Config (grammars/relations.json)
-    ↓
-BCQL Pattern → BlackLab CQL Parser (library)
-    ↓
-Lucene SpanQuery Compiler (BlackLab library)
-    ↓
-Index Lookup (Lucene — BlackLab-managed)
-    ↓
-logDice Scorer (LogDiceUtils.java)
-    ↓
-Response (JSON via SketchResponseAssembler / ExploreResponseAssembler)
+build-articles --conllu <tagged.conllu> --xml-dir <jats-dir> --output <dir>
+blacklab-index --input <file.conllu|dir> --output <index-dir> [--format-dir .] [--chunk-dir <dir>]
+blacklab-query --index <dir> --lemma <word> [--deprel <rel>] [--min-logdice <n>] [--limit <n>]
+terms          --index <dir> --out <terms.tsv> [--articles <file>] [--frames a,b] [--min-docs <n>]
+               [--top <n>] [--stratum 1|2|3] [--group <column>] [--include-backmatter]
+server         --index <dir> [--port <port>] [--articles <articles.tsv>]
 ```
 
-### Index Structure (BlackLab Annotations)
-
-BlackLab manages the index; annotations are derived from CoNLL-U columns:
-
-| Annotation | Source column | Forward index | Purpose |
-|------------|--------------|---------------|---------|
-| `word`     | FORM (col 2) | ✓ | Raw word form |
-| `lemma`    | LEMMA (col 3) | ✓ | Lemma for search |
-| `pos`      | UPOS (col 4) | ✓ | Universal POS tag |
-| `xpos`     | XPOS (col 5) | ✓ | Language-specific POS tag (used in grammar patterns) |
-| `deprel`   | DEPREL (col 8) | ✓ | Dependency relation label (used in DEP relations) |
-| `wordnum`  | ID (col 1) | — | Token position in sentence |
-| `feats`    | FEATS (col 6) | — | Morphological features |
-| `head`     | HEAD (col 7) | — | Dependency head ID |
-
-### Collocation Computation
-
-#### logDice (Default)
-```
-logDice = log₂(2 * f(A,B) / (f(A) + f(B))) + 14
-```
-- Scale: 0-14 (14 = perfect association)
-- Symmetric measure - same value regardless of direction
-
-#### MI3 (Mutual Information)
-```
-MI3 = log₂((f(A,B) * N) / (f(A) * f(B)))
-```
-- Higher values indicate stronger association
-- Good for finding rare but informative collocations
-
-#### T-Score
-```
-T = (f(A,B) - expected) / sqrt(expected)
-where expected = (f(A) * f(B)) / N
-```
-- Measures statistical significance
-- Higher absolute values indicate more significant associations
-
-#### Log-Likelihood (G-squared)
-```
-G2 = 2 * f(A,B) * log(f(A,B) / expected)
-```
-- Measures deviance from expected co-occurrence
-- Higher values indicate greater statistical significance
-
-**Parameters:**
-- `f(A,B)` = co-occurrence frequency (collocate with headword)
-- `f(A)` = headword frequency
-- `f(B)` = collocate total frequency
-- `N` = total tokens in corpus
-
-**Query API:**
-
-The server uses logDice scoring by default. Simply query the sketch endpoint:
-```bash
-curl "http://localhost:8080/api/sketch/house"
-```
+`java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar help` prints the details.
 
 ---
 
-## Project Structure
+## Project structure
 
 ```
-concept-sketch/
-├── src/main/java/pl/marcinmilkowski/word_sketch/
-│   ├── Main.java                    # CLI entry point
-│   ├── api/
-│   │   ├── WordSketchApiServer.java          # REST API server (14+ endpoints)
-│   │   ├── ComparisonResponseAssembler.java   # Builds JSON responses for comparison results
-│   │   ├── ConcordanceHandlers.java          # Handlers for concordance/examples endpoints
-│   │   ├── CorpusQueryHandlers.java          # Handler for BCQL corpus query endpoint
-│   │   ├── ExplorationHandlers.java          # Handlers for semantic field exploration endpoints
-│   │   ├── ExploreResponseAssembler.java     # Builds JSON response maps for exploration results
-│   │   ├── ExportUtils.java                  # CSV/TSV export utilities
-│   │   ├── HttpApiUtils.java                 # HTTP utilities: sendJsonResponse, CORS, method enforcement
-│   │   ├── RequestEntityTooLargeException.java  # RuntimeException for HTTP 413 responses
-│   │   ├── SketchHandlers.java               # Handlers for word sketch endpoints
-│   │   ├── SketchResponseAssembler.java      # Builds JSON responses for word sketch results
-│   │   ├── VisualizationHandlers.java        # Handler for radial plot endpoint (POST)
-│   │   └── model/                            # API-specific DTOs
-│   │       ├── CollocateEntry.java
-│   │       ├── CollocateProfileEntry.java
-│   │       ├── ComparisonResponse.java
-│   │       ├── CoreCollocateEntry.java
-│   │       ├── DiscoveredNounEntry.java
-│   │       ├── EdgeEntry.java
-│   │       ├── ExampleEntry.java
-│   │       ├── ExamplesResponse.java
-│   │       ├── ExploreResponse.java
-│   │       ├── RelationEntry.java
-│   │       ├── RelationListEntry.java
-│   │       ├── RelationListResponse.java
-│   │       ├── SeedCollocateEntry.java
-│   │       └── SketchResponse.java
-│   ├── config/
-│   │   ├── GrammarConfig.java                # Immutable grammar configuration (relations, version)
-│   │   ├── GrammarConfigLoader.java          # Loads grammar config from JSON
-│   │   ├── RelationConfig.java               # Single relation: pattern, relation_type
-│   │   └── RelationUtils.java               # Relation validation, alias resolution
-│   ├── exploration/
-│   │   ├── CollocateProfileComparator.java   # Compares adjective profiles across seed nouns
-│   │   ├── ExplorationException.java         # Unchecked exception for corpus access failures
-│   │   ├── MultiSeedExplorer.java            # Multi-seed semantic field exploration
-│   │   ├── SemanticFieldExplorer.java        # Coordination facade for SEF (single + multi seed)
-│   │   ├── SingleSeedExplorer.java           # Core single-seed exploration algorithm
-│   │   └── spi/
-│   │       └── ExplorationService.java       # Public SPI interface for all exploration operations
-│   ├── indexer/
-│   │   └── blacklab/
-│   │       ├── BlackLabConllUIndexer.java    # CoNLL-U corpus indexer for BlackLab
-│   │       └── ConlluConverter.java          # Converts CoNLL-U to WPL chunk format
-│   ├── model/
-│   │   ├── PosGroup.java                     # POS group enum: NOUN, VERB, ADJ, ADV, OTHER
-│   │   ├── RelationType.java                 # Enum: SURFACE | DEP
-│   │   ├── exploration/
-│   │   │   ├── CollocateProfile.java         # Adjective collocate profile for SEF comparison
-│   │   │   ├── ComparisonResult.java         # Result DTO for compareCollocateProfiles()
-│   │   │   ├── CoreCollocate.java            # High-coverage shared collocate
-│   │   │   ├── DiscoveredNoun.java           # Noun discovered via shared adjectives
-│   │   │   ├── Edge.java                     # Graph edge for D3.js visualization
-│   │   │   ├── ExplorationOptions.java       # Base options for SEF exploration
-│   │   │   ├── ExplorationResult.java        # Top-level result DTO for SEF exploration
-│   │   │   ├── FetchExamplesOptions.java     # Options for fetchExamples
-│   │   │   ├── FetchExamplesResult.java      # Result DTO for fetchExamples()
-│   │   │   ├── RelationEdgeType.java         # Enum for edge types in exploration graphs
-│   │   │   ├── SharingCategory.java          # Enum: FULLY_SHARED, PARTIALLY_SHARED, SPECIFIC
-│   │   │   └── SingleSeedExplorationOptions.java  # Options for single-seed exploration
-│   │   └── sketch/
-│   │       ├── BcqlPage.java                 # Paginated BCQL query result
-│   │       ├── CollocateResult.java          # A single collocate hit with sentence context
-│   │       ├── ConcordanceHit.java           # A concordance hit for a word pair
-│   │       ├── ConcordanceResult.java        # A concordance (KWIC) result entry
-│   │       └── WordSketchResult.java         # Top-level word sketch result with logDice score
-│   ├── query/
-│   │   ├── BlackLabQueryExecutor.java        # BlackLab-backed query executor
-│   │   ├── BlackLabSnippetParser.java        # Parses BlackLab XML snippets
-│   │   ├── CollocateQueryHelper.java         # Low-level collocate frequency/example lookup
-│   │   ├── QueryExecutor.java               # Wide query executor interface (extends SPI ports)
-│   │   └── spi/
-│   │       ├── CollocateQueryPort.java       # Narrow SPI: collocate-frequency-focused queries
-│   │       └── SketchQueryPort.java          # Narrow SPI: word-sketch-pattern queries
-│   ├── utils/
-│   │   ├── CqlUtils.java                    # CQL parsing: splitCqlTokens, escapeForRegex
-│   │   ├── JsonUtils.java                   # JSON serialization helpers
-│   │   ├── LogDiceUtils.java                # logDice scoring
-│   │   └── MathUtils.java                   # Math utilities: round2dp
-│   └── viz/
-│       └── RadialPlot.java                  # Radial plot data builder
-├── webapp/
-│   ├── index.html                   # Web UI (D3.js visualization)
-│   └── assets/                      # CSS, D3.js
-├── grammars/
-│   └── relations.json               # BCQL grammar config (40+ relations)
-├── scripts/
-│   └── conllu_to_wpl.py             # CoNLL-U to WPL preprocessor
-├── src/test/java/                   # 40+ unit tests
-├── pom.xml                          # Maven config
-└── README.md                        # This file
+src/main/java/pl/marcinmilkowski/word_sketch/
+├── Main.java              command-line entry point
+├── api/                   HTTP server and handlers (sketch, exploration, concordance, BCQL,
+│                          visualisation, terms), JSON/CSV/XML assembly, CORS
+├── config/                grammar loading and validation
+├── corpus/                article converter: JATS reader, section classifier, corpus builder
+├── exploration/           single- and multi-seed semantic field exploration, profile comparison
+├── indexer/blacklab/      CoNLL-U chunking and BlackLab indexing
+├── model/                 result and option records
+├── query/                 BlackLab query executor and snippet parsing
+├── terminology/           frames, phrase builder, nested C-value, dispersion, extractor
+├── utils/                 BCQL helpers, logDice, JSON
+└── viz/                   radial plot
+grammars/relations.json    word-sketch relations
+grammars/term_frames.json  terminology frames and stop heads
+conllu-deps.blf.yaml       BlackLab input format
+webapp/index.html          web interface
+docs/                      BlackLab 5 notes and BCQL word-sketch notes
 ```
 
----
-
-## Technical Deep Dive
-
-### Concordance Examples Implementation
-
-The concordance feature efficiently retrieves example sentences containing word pairs using a two-stage approach:
-
-**Stage 1: SpanQuery for Fast Document Retrieval**
-```java
-// Build SpanNearQuery: both lemmas within 10 words
-SpanTermQuery span1 = new SpanTermQuery(new Term("lemma", "house"));
-SpanTermQuery span2 = new SpanTermQuery(new Term("lemma", "big"));
-
-SpanNearQuery nearQuery = SpanNearQuery.newUnorderedNearQuery("lemma")
-    .addClause(span1)
-    .addClause(span2)
-    .setSlop(10)  // Max distance: 10 tokens
-    .build();
-
-TopDocs results = searcher.search(nearQuery, limit);
-```
-
-**Stage 2: DocValues Decoding for Token Details**
-```java
-// For each matching document, decode tokens from BinaryDocValues
-BinaryDocValues tokensDV = reader.getBinaryDocValues("tokens");
-tokensDV.advanceExact(docId);
-BytesRef tokensBytes = tokensDV.binaryValue();
-
-// Decode using TokenSequenceCodec
-List<Token> tokens = TokenSequenceCodec.decode(tokensBytes);
-
-// Each token contains: position, word, lemma, tag, startOffset, endOffset
-```
-
-**Why This Design?**
-
-1. **Compact Storage**: Tokens stored as binary (varint encoding) instead of separate fields
-   - Typical sentence (~20 tokens): 400-600 bytes vs 1-2KB for separate fields
-   - 62M sentence corpus: ~30GB vs ~80GB storage
-
-2. **Fast Retrieval**: 
-   - SpanQuery uses inverted index with positions → O(log N) lookup
-   - DocValues provide O(1) document access (memory-mapped)
-   - No need to reconstruct from stored text
-
-3. **Position Accuracy**: 
-   - Positions preserved from tagging pipeline
-   - Support for multi-word tokens and contractions
-   - Exact alignment with original text offsets
-
-**Binary Encoding Format** (TokenSequenceCodec):
-```
-[token_count: varint]
-For each token:
-  [position: varint]
-  [word_length: varint][word: UTF-8]
-  [lemma_length: varint][lemma: UTF-8]
-  [tag_length: varint][tag: UTF-8]
-  [start_offset: varint]
-  [end_offset: varint]
-```
-
-Varint encoding saves space for common cases (positions < 128 = 1 byte).
-
----
-
-## Dependency Sketches
-
-### What are Dependency Sketches?
-Dependency sketches are visual or data-driven representations of how words relate to each other based on syntactic dependencies in the corpus. They help users understand grammatical and semantic relationships beyond simple collocations, leveraging dependency parsing to reveal patterns such as subject, object, modifier, and predicate relations.
-
-### Usage
-Dependency sketches are generated from parsed corpora (e.g., CoNLL-U format) and can be explored via the API and web UI. They provide insights into grammatical structures and are useful for linguistic analysis, semantic field exploration, and advanced querying. Dependency relations are defined in `grammars/relations.json` with `"relation_type": "DEP"` and constrain collocates by `deprel` annotation.
-
-### API Endpoints
-```bash
-# Full dependency sketch for a lemma
-curl "http://localhost:8080/api/sketch/theory/dep"
-
-# Specific dependency relation
-curl "http://localhost:8080/api/sketch/theory/dep/dep_nsubj"
-
-# List available dependency relations
-curl "http://localhost:8080/api/relations/dep"
-```
-
-See also: [MULTI_SEED_EXPLORATION.md](MULTI_SEED_EXPLORATION.md) for advanced semantic field features.
-
----
-
-## Usage Examples
-
-### Example 1: Adjectives Describing "Theory"
-
-```bash
-curl "http://localhost:8080/api/sketch/theory"
-```
-
-**Result:** Top collocates for "theory"
-```
-correct (logDice: 4.21)
-practical (logDice: 3.73)
-wrong (logDice: 3.58)
-mathematical (logDice: 3.47)
-quantum (logDice: 2.89)
-```
-
-### Example 2: Find Words "House" Can Be Object Of
-
-```bash
-curl "http://localhost:8080/api/semantic-field/explore?seed=house&relation=object_of&top=10"
-```
-
-**Result:** Find verbs that take "house" as object
-```
-locate (logDice: 5.12)
-build (logDice: 4.89)
-buy (logDice: 4.21)
-```
-
-Discovered nouns (words that share these verbs):
-```
-hotel (shared: build, locate)
-apartment (shared: build, buy, locate)
-property (shared: buy, locate)
-```
-
-### Example 3: Multi-Seed Cluster Analysis
-
-```bash
-curl "http://localhost:8080/api/semantic-field/explore-multi?seeds=dog,cat,horse&relation=subject_of&top=8"
-```
-
-**Result:** What do dogs, cats, and horses do?
-```
-All seeds can: eat, run, live
-Dog-specific: bark, beg, fetch
-Cat-specific: meow, purr, scratch
-```
 ---
 
 ## Development
-
-### Run Tests
 
 ```bash
 mvn test
 ```
 
-### Build Documentation
+The suite has about 540 tests. They build small BlackLab indexes from fixtures in
+`src/test/resources/fixtures/` and cover:
 
-See `plans/` directory for:
-- `concept-sketch-spec.md` - Overall technical specification
-- `precomputed-collocations-spec.md` - Precomputed algorithm details
-- `hybrid-index-spec.md` - Hybrid index architecture
+- grammar loading and BCQL label handling;
+- the sketch, dependency, exploration, concordance, BCQL, export, visualisation and terms
+  endpoints;
+- the article converter and the section classifier;
+- phrase building, C-value and dispersion;
+- CORS.
 
-### Code Quality
+The single-pass dependency sketch is tested against BlackLab's own relation queries on two
+real articles (`fixtures/dep-corpus`). For a check on the full corpus,
+`scripts/dep_sketch_sanity.py capture` saves the dependency sketches of ten nouns from a
+running server and `compare` reports any later difference. The saved sketches belong to one
+index, so they live in `diagnostics/dep-sketch-sanity/`, which git ignores.
 
-Tests cover:
-- Grammar config loading and validation
-- BCQL pattern construction and alias resolution
-- logDice calculation
-- API endpoints (sketch, exploration, concordance, visualization)
-- Multi-seed and single-seed exploration
-- Concordance retrieval and snippet parsing
-- Indexer (CoNLL-U conversion and BlackLab indexing)
+Further documentation:
 
----
-
+- [MULTI_SEED_EXPLORATION.md](MULTI_SEED_EXPLORATION.md)
+- [STANZA_GPU.md](STANZA_GPU.md)
+- `plans/`: the migration plan to BlackLab 5 and the original specification.

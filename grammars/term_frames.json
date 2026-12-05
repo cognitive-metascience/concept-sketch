@@ -1,0 +1,93 @@
+{
+  "stopHeads": [
+    "study",
+    "result",
+    "finding",
+    "effect",
+    "participant",
+    "analysis",
+    "data",
+    "paper",
+    "article",
+    "work",
+    "author",
+    "research",
+    "table",
+    "figure",
+    "section",
+    "case",
+    "way",
+    "term",
+    "example",
+    "part",
+    "number",
+    "level",
+    "time",
+    "ms",
+    "s",
+    "sec",
+    "min",
+    "h",
+    "hz",
+    "khz",
+    "db",
+    "mm",
+    "cm",
+    "m",
+    "kg",
+    "g",
+    "ml",
+    "t",
+    "p",
+    "f",
+    "n",
+    "r",
+    "d",
+    "sd",
+    "se",
+    "sem",
+    "df",
+    "ci",
+    "or",
+    "°",
+    "%"
+  ],
+  "frames": [
+    {
+      "name": "as",
+      "bcql": "1:[lemma=\"serve|act|function|treat|regard|conceive|conceptuali[sz]e|construe|frame|view|propose|present|introduce|describe|characteri[sz]e|formali[sz]e|model|understand|interpret|use|employ\"] -obl-> 2:([pos=\"NOUN\"] -case-> [lemma=\"as\"])",
+      "rowHint": "link",
+      "description": "Noun introduced by \"as\" after a verb of framing or use (used X as a Y)."
+    },
+    {
+      "name": "appos",
+      "bcql": "1:[pos=\"NOUN|PROPN\"] -appos-> 2:[pos=\"NOUN\"]",
+      "rowHint": "kind",
+      "description": "Noun in apposition to another noun (X, a Y)."
+    },
+    {
+      "name": "poss",
+      "bcql": "2:[pos=\"NOUN\"] -nmod:poss-> [pos=\"PROPN\"]",
+      "rowHint": "named",
+      "description": "Noun possessed by a proper name (Craver's mechanism sketch)."
+    },
+    {
+      "name": "by",
+      "bcql": "2:[pos=\"NOUN\"] -acl-> ([lemma=\"propose|develop|introduce|formulate|outline|put|advance|offer|present\"] -obl:agent|obl-> [pos=\"PROPN\"])",
+      "rowHint": "named",
+      "description": "Noun followed by a participle with a named agent (the model proposed by Smith)."
+    },
+    {
+      "name": "this",
+      "bcql": "_ -nsubj|nsubj:pass-> 2:([pos=\"NOUN\"] -det-> [lemma=\"this|these|such\"])",
+      "rowHint": "kind",
+      "description": "Subject noun with a demonstrative (this model ...)."
+    },
+    {
+      "name": "than",
+      "bcql": "2:[pos=\"NOUN\"] -cc-> ([lemma=\"rather\"] -fixed-> [lemma=\"than\"])",
+      "rowHint": "contrast",
+      "description": "Noun contrasted with another by \"rather than\"."
+    }
+  ]
+}

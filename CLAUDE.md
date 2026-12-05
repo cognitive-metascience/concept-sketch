@@ -4,12 +4,11 @@ This file documents the ConceptSketch project for future development.
 
 ## Current Status
 
-✅ **v1.6 Functional Release**
+✅ **v2.0 (BlackLab 5.0)**
 
 ### What Works
-- Corpus indexing with CoNLL-U format (POS tagging via UDPipe)
-- Fast precomputed collocation lookups (O(1), ~0-1ms)
-- CQL pattern matching with SpanQueries
+- Corpus indexing with CoNLL-U format (POS tagging via UDPipe or Stanza)
+- BlackLab 5.0 corpus queries (BCQL), including dependency arcs as relations
 - logDice scoring for collocation ranking
 - 4 grammatical relations: ADJ_PREDICATE, ADJ_MODIFIER, SUBJECT_OF, OBJECT_OF
 - REST API with semantic field exploration
@@ -28,8 +27,9 @@ This file documents the ConceptSketch project for future development.
 
 ### Prerequisites
 ```bash
-Java 21+
+Java 21
 Maven 3.6+
+(BlackLab 5.0.0 and Lucene 9.11.1 come from Maven Central; no install script is needed)
 Python 3 (for web server)
 UDPipe 2 (optional, for corpus tagging)
 ```
@@ -42,7 +42,7 @@ mvn clean package
 ### Deploy (3 services)
 ```bash
 # Terminal 1: API Server
-java -jar target/concept-sketch-1.6.0-shaded.jar server --index d:\corpus_74m\index-hybrid --port 8080
+java -jar target/concept-sketch-2.0.0-SNAPSHOT-shaded.jar server --index d:\corpus_74m\index-hybrid --port 8080
 
 # Terminal 2: Web UI (static server)
 python -m http.server 3000 --directory webapp
@@ -58,8 +58,23 @@ See `src/main/java/pl/marcinmilkowski/word_sketch/Main.java`:
 ```bash
 java -jar concept-sketch.jar blacklab-index --input corpus.conllu --output data/index/
 java -jar concept-sketch.jar blacklab-query --index data/index/ --lemma house
+java -jar concept-sketch.jar terms --index data/index/ --out terms.tsv
 java -jar concept-sketch.jar server --index data/index/ --port 8080
 ```
+
+### Indexing pipeline
+
+CoNLL-U -> chunk files (`ConlluConverter.splitConlluChunks`, 10 000 sentences per file) ->
+BlackLab's native `conll-u` reader via the format `conllu-deps.blf.yaml` (project root,
+found with `--format-dir`). HEAD/DEPREL are indexed as dependency relations and sentences
+as `<s>` spans. `BlackLabConllUIndexer` indexes a directory with the glob `*.conllu`, a
+single file as is.
+
+### Capture labels
+
+Grammar patterns use `1:` (headword) and `2:` (collocate), the Sketch Engine convention.
+`utils/BcqlLabels` translates them to the BlackLab capture names `head:` and `coll:` when
+a pattern is parsed (`CollocateQueryHelper.parse`); text inside quoted strings is untouched.
 
 ---
 
@@ -83,6 +98,7 @@ java -jar concept-sketch.jar server --index data/index/ --port 8080
 | `GET /api/concordance/examples` | Concordance examples for a word pair |
 | `POST /api/visual/radial` | Render radial plot (SVG) |
 | `POST /api/bcql` | Execute arbitrary BCQL query |
+| `GET /api/terms` | Ranked term candidates (frames, C-value, dispersion, examples) |
 
 ### Multi-Seed Endpoint
 
@@ -109,6 +125,7 @@ src/main/java/pl/marcinmilkowski/word_sketch/
 │   ├── ExplorationHandlers.java        # Handlers for semantic field exploration endpoints
 │   ├── ExploreResponseAssembler.java   # Builds JSON response maps for exploration results
 │   ├── HttpApiUtils.java               # HTTP utilities: sendJsonResponse, readBodyWithSizeLimit, parseQueryParams
+│   ├── ExportUtils.java                # CSV export utilities
 │   ├── RequestEntityTooLargeException.java  # RuntimeException for HTTP 413 responses
 │   ├── SketchHandlers.java             # Handlers for word sketch endpoints
 │   ├── SketchResponseAssembler.java    # Builds JSON responses for word sketch results
@@ -118,7 +135,6 @@ src/main/java/pl/marcinmilkowski/word_sketch/
 │   ├── GrammarConfig.java              # Immutable grammar configuration (relations, version)
 │   ├── GrammarConfigLoader.java        # Loads grammar config from JSON; throws IAE for invalid config
 │   ├── RelationConfig.java             # Single relation: pattern, deprel derivation
-│   ├── RelationType.java               # Enum: SURFACE | DEP
 │   └── RelationUtils.java              # Relation validation, pattern building, alias resolution
 ├── exploration/
 │   ├── CollocateProfileComparator.java # Compares adjective profiles across seed nouns
@@ -131,9 +147,10 @@ src/main/java/pl/marcinmilkowski/word_sketch/
 ├── indexer/
 │   └── blacklab/
 │       ├── BlackLabConllUIndexer.java  # CoNLL-U corpus indexer for BlackLab
-│       └── ConlluConverter.java        # Converts CoNLL-U to WPL chunk format
+│       └── ConlluConverter.java        # Splits CoNLL-U into chunk files for the native reader
 ├── model/
 │   ├── PosGroup.java                   # POS group enum: NOUN, VERB, ADJ, ADV, OTHER
+│   ├── RelationType.java               # Enum: SURFACE | DEP
 │   └── exploration/
 │       ├── CollocateProfile.java       # Adjective collocate profile for SEF comparison
 │       ├── ComparisonResult.java       # Result DTO for compareCollocateProfiles()
@@ -150,7 +167,8 @@ src/main/java/pl/marcinmilkowski/word_sketch/
 │   └── sketch/
 │       ├── CollocateResult.java        # A single collocate hit with sentence context
 │       ├── ConcordanceResult.java      # A concordance (KWIC) result entry
-│       ├── SnippetResult.java          # A basic concordance hit (no collocate extraction)
+│       ├── BcqlPage.java               # One page of BCQL hits with total count
+│       ├── ConcordanceHit.java         # A single concordance hit
 │       └── WordSketchResult.java       # Top-level word sketch result with logDice score
 ├── query/
 │   ├── BlackLabQueryExecutor.java      # BlackLab-backed query executor
@@ -161,6 +179,7 @@ src/main/java/pl/marcinmilkowski/word_sketch/
 │       ├── CollocateQueryPort.java     # Narrow SPI: collocate-frequency-focused queries
 │       └── SketchQueryPort.java        # Narrow SPI: word-sketch-pattern queries
 ├── utils/
+│   ├── BcqlLabels.java                 # 1:/2: -> head:/coll: capture-label translation
 │   ├── CqlUtils.java                   # CQL parsing: splitCqlTokens, escapeForRegex
 │   ├── JsonUtils.java                  # JSON serialization helpers
 │   ├── LogDiceUtils.java               # logDice scoring
@@ -172,6 +191,17 @@ src/main/java/pl/marcinmilkowski/word_sketch/
 ---
 
 ## Key Implementation Details
+
+### Terminology extraction (`terminology/`)
+
+`TermExtractor` runs the BCQL frames of `grammars/term_frames.json` (label `2:` = head noun; the `1:`/`2:`
+labels are renamed to the BlackLab captures `head`/`coll` as for all grammars), reads the sentence around each
+head from the forward index (`word`, `lemma`, `pos`, `deprel`, `head`, `wordnum`), and `TermSpanBuilder` rebuilds the
+noun phrase. `CValueScorer` computes nested C-value (each occurrence counts for all word-suffixes), strata by length
+(1, 2, 3+) and reciprocal-rank fusion; `DispersionScorer` is the rate-normalised entropy over groups from
+`ArticleMetadata` (`articles.tsv`, joined by the stored `fromInputFile`). Sentences are limited to the sections
+in `TermRequest` (`<s section=...>`); back matter is excluded by default. Served at `GET /api/terms` and by the
+`terms` CLI command.
 
 ### Grammatical Relations
 
@@ -187,13 +217,6 @@ src/main/java/pl/marcinmilkowski/word_sketch/
 1. For each seed, find collocates using specified relation
 2. Calculate intersection (common collocates)
 3. Return all edges with sources/targets for visualization
-
-### Precomputed Collocations
-
-- Built during `mvn package` automatically
-- File: `collocations.bin` (700MB for 74M sentences)
-- Format: Spill-to-disk single-pass algorithm
-- Performance: O(1) lookup, ~0-1ms per query
 
 ### logDice Scoring
 
@@ -212,18 +235,14 @@ Range: 0-14 (14 = perfect association)
 mvn test
 
 # Specific test class
-mvn test -Dtest=CQLParserTest
+mvn test -Dtest=BlackLabSnippetParserTest
 
 # With output
 mvn test -X
 ```
 
-Test coverage:
-- CQL parsing (50+ patterns)
-- Lucene query compilation
-- logDice calculation
-- API endpoints
-- Multi-seed exploration
+Tests build a small BlackLab index from `src/test/resources/fixtures/` (see
+`testsupport/MiniIndexFixture`); the full suite takes several minutes.
 
 ---
 
@@ -231,11 +250,8 @@ Test coverage:
 
 ### Common Debugging
 
-**Index location:** `d:\corpus_74m\index-hybrid/`
-- `segments.gen`, `segments_*` - Lucene index
-- `stats.bin` - Frequency statistics
-- `collocations.bin` - Precomputed collocations
-- `lexicon.bin` - Lemma-to-ID mapping (fallback)
+**Index location:** e.g. `d:\corpus_74m\index-hybrid/` is a BlackLab index directory
+(Lucene segments plus BlackLab metadata); inspect it through the server or `blacklab-query`.
 
 **Server logs:** Run with `--debug` or check console output
 
@@ -243,8 +259,8 @@ Test coverage:
 
 ### Performance Tuning
 
-- Max heap: `-Xmx2g` in MAVEN_OPTS for large builds
-- Worker threads: `NUM_WORKERS` in CollocationsBuilderV2
+- Max heap: `-Xmx2g` or more for large indexes
+- The shaded jar needs `Multi-Release: true` in its manifest (set in `pom.xml`) so Lucene's Java 21 MMap provider is found
 
 ---
 
@@ -264,49 +280,8 @@ Planned improvements:
 - **README.md** - User guide (indexing, querying, API, examples)
 - **MULTI_SEED_EXPLORATION.md** - Multi-seed feature details
 - **plans/concept-sketch-spec.md** - Technical specification (comprehensive architecture and implementation details)
-Main Corpus Index          Word Sketch Index
-- sentence_id              - sentence_id
-- position                 - position
-- word                     - word
-- lemma                    - lemma (indexed)
-- (NO tag)                 - tag (indexed)
-- sentence                 - sentence
-                           - pos_group
-Fast KWIC/concordance      Fast pattern matching
-```
 
-The **Main Corpus Index** is for keyword search (5-20ms queries). The **Word Sketch Index** stores POS tags for pattern matching (50-200ms queries).
-
-### Index Schema
-
-| Field | Type | Purpose |
-|-------|------|---------|
-| `doc_id` | Numeric, stored | Sentence ID for example retrieval |
-| `position` | Numeric, stored | Word position in sentence |
-| `word` | Stored, not tokenized | Raw word form for display |
-| `lemma` | Analyzed, indexed | Lemmatized form for search |
-| `tag` | Keyword, indexed | POS tag (e.g., "NN", "VBD") |
-| `pos_group` | Keyword, indexed | Broad category: noun, verb, adj, adv |
-| `sentence` | Stored | Full sentence for KWIC display |
-| `start_offset`, `end_offset` | Numeric, stored | Character offsets for highlighting |
-
-### CQL to Lucene Translation
-
-| CQL Construct | Example | Lucene Equivalent |
-|--------------|---------|-------------------|
-| Labeled position | `1:"N.*"` | `SpanFirstQuery(TermQuery(tag="N.*"), 0)` |
-| Constraint | `[tag="adj"]` | `TermQuery(tag=re.compile("adj.*"))` |
-| Negation | `[tag!="N.*"]` | `BooleanQuery(MUST_NOT + ...)` |
-| Distance `{min,max}` | `{0,2}` | `SpanNearQuery(..., slop=max, inOrder=...)` |
-| Sequence | `A B C` | `SpanNearQuery([A, B, C], slop=0, inOrder=true)` |
-
-### logDice Scoring Formula
-
-```
-logDice = log2(2 * f(AB) / (f(A) + f(B))) + 14
-```
-
-Where `f(AB)` = collocate frequency, `f(A)` = headword frequency, `f(B)` = collocate total frequency.
+---
 
 ## Key Components
 
@@ -323,12 +298,12 @@ Where `f(AB)` = collocate frequency, `f(A)` = headword frequency, `f(B)` = collo
 
 ## POS Tagging Pipeline
 
-**Recommended: UDPipe 2** - Fast, supports 50+ languages, outputs CoNLL-U format.
+**Recommended: UDPipe 2** (or Stanza, see `STANZA_GPU.md`) - outputs CoNLL-U format.
 
 ## Dependencies
 
-- Java 21+ (Lucene 10.3.2 requires Java 21+)
-- Apache Lucene 10.3.2
-- Fastjson 2.0.25
-- SLF4J 2.0.7
-- JUnit 5.9.0
+- Java 21
+- BlackLab 5.0.0 (Maven Central)
+- Apache Lucene 9.11.1 (via BlackLab)
+- Jackson (JSON), SLF4J 2.0.7 + Logback
+- JUnit 5

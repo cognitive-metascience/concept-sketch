@@ -817,11 +817,34 @@
             .tab-content:not(.active) { display: none !important; }
             .sketch-section { box-shadow: none; border: 1px solid #ddd; page-break-inside: avoid; }
         }
+        /* Terms tab */
+        .terms-form { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; margin-bottom: 12px; }
+        .terms-form label { font-size: 14px; color: #444; }
+        .terms-form input[type="number"] { width: 72px; padding: 6px; }
+        .terms-form select { padding: 6px; }
+        .terms-frames { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 12px; font-size: 14px; }
+        .terms-frames label { cursor: help; }
+        .terms-status { font-size: 13px; color: #666; margin: 8px 0; }
+        .terms-table { width: 100%; border-collapse: collapse; font-size: 14px; background: white; }
+        .terms-table th { background: #f5f5f5; padding: 8px; text-align: right; cursor: pointer; user-select: none; white-space: nowrap; }
+        .terms-table th.text, .terms-table td.text { text-align: left; }
+        .terms-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid #eee; }
+        .terms-table tr.term-row { cursor: pointer; }
+        .terms-table tr.term-row:hover { background: #f3f8fd; }
+        .terms-table th.sorted::after { content: attr(data-dir); color: #4a90d9; margin-left: 4px; }
+        .term-chip { display: inline-block; background: #eef4fb; color: #2c5f93; border-radius: 10px; padding: 1px 8px; margin: 1px 2px; font-size: 12px; }
+        .term-detail td { background: #fafafa; text-align: left; padding: 10px 14px; }
+        .term-detail .term-actions { margin-bottom: 8px; display: flex; gap: 8px; }
+        .term-detail .term-actions button { padding: 4px 10px; font-size: 13px; }
+        .term-example { margin: 4px 0; font-size: 13px; line-height: 1.45; }
+        .term-example .doc { color: #888; font-size: 11px; margin-right: 6px; }
+        .term-example mark { background: #fff1a8; padding: 0 1px; }
+        .term-groups { font-size: 12px; color: #555; margin-top: 8px; }
     </style>
 </head>
 <body>
     <h1>ConceptSketch</h1>
-    <p class="subtitle">Corpus-based collocation analysis powered by Apache Lucene</p>
+    <p class="subtitle">Collocations, dependency sketches and terminology, on BlackLab 5</p>
 
     <div class="api-config">
         <label>API URL:</label>
@@ -833,6 +856,7 @@
         <button type="button" class="tab" onclick="switchTab('dependency')">Dependency Sketch</button>
         <button type="button" class="tab" onclick="switchTab('semantic')">Semantic Field Explorer</button>
         <button type="button" class="tab" onclick="switchTab('bcql')">BCQL Query</button>
+        <button type="button" class="tab" onclick="switchTab('terms')">Terms</button>
     </div>
 
     <div id="sketchTab" class="tab-content active">
@@ -992,7 +1016,7 @@
                 <button type="button" onclick="runBcqlQuery()">Execute</button>
             </div>
             <div class="bcql-help">
-                <strong>Syntax help:</strong> [lemma="word"] | [tag="JJ.*"] | []{0,5} (0-5 tokens) | {deprel="nsubj"} (dependency)
+                <strong>Syntax help:</strong> [lemma="word"] | [tag="JJ.*"] | []{0,5} (0-5 tokens) | [lemma="hypothesis"] -amod-&gt; [] (dependency arc, head -rel-&gt; dependent) | [] -nsubj-&gt; [lemma="model"] ; -cop-&gt; [] (two arcs from one head) | [deprel="nsubj"] (label only)
             </div>
         </div>
         <div id="bcqlResults" class="results"></div>
@@ -1001,6 +1025,48 @@
             <span>Export:</span>
             <button type="button" class="export-btn" onclick="exportBcql('csv')">⬇ CSV</button>
             <button type="button" class="export-btn" onclick="exportBcql('xml')">⬇ XML</button>
+            <button type="button" class="export-btn pdf" onclick="printCurrentTab()">🖨 Print / PDF</button>
+        </div>
+    </div>
+
+    <!-- Terminology Tab -->
+    <div id="termsTab" class="tab-content">
+        <div class="terms-frames" id="termsFrames"><span class="terms-status">Loading frames…</span></div>
+        <div class="terms-form">
+            <label for="termsStratum">Length
+                <select id="termsStratum">
+                    <option value="">all (fused)</option>
+                    <option value="1">1 word</option>
+                    <option value="2">2 words</option>
+                    <option value="3">3+ words</option>
+                </select>
+            </label>
+            <label for="termsMinDocs">Min. documents <input type="number" id="termsMinDocs" value="3" min="1"></label>
+            <label for="termsTop">Top <input type="number" id="termsTop" value="200" min="1" max="2000"></label>
+            <label for="termsGroup">Group by
+                <select id="termsGroup">
+                    <option value="specialty" selected>specialty</option>
+                    <option value="category">category</option>
+                    <option value="year">year</option>
+                </select>
+            </label>
+            <label><input type="checkbox" id="termsBackmatter"> include back matter</label>
+            <button type="button" id="termsRunBtn" onclick="runTerms()">Extract terms</button>
+        </div>
+        <div class="bcql-help">
+            Candidates are noun phrases found in the selected frames, ranked by nested C-value.
+            <em>Dispersion</em> is the normalised entropy of the term's rate across groups (1 = spread evenly, 0 = one group only).
+            The first run on a large corpus can take several minutes; repeated requests are cached by the server.
+            Click a row for examples.
+        </div>
+        <div class="flex-row-center" style="margin:10px 0">
+            <input type="text" id="termsFilter" placeholder="Filter terms…" oninput="renderTerms()" style="max-width:280px">
+            <span class="terms-status" id="termsStatus"></span>
+        </div>
+        <div id="termsResults" class="results"></div>
+        <div id="termsExportBar" class="export-bar hidden">
+            <span>Export:</span>
+            <button type="button" class="export-btn" onclick="exportTermsCsv()">⬇ CSV</button>
             <button type="button" class="export-btn pdf" onclick="printCurrentTab()">🖨 Print / PDF</button>
         </div>
     </div>
@@ -1017,7 +1083,7 @@
             <div class="radial-subtitle" id="radialSubtitle"></div>
             <div class="radial-controls">
                 <label for="radialCount">Items</label>
-                <input type="number" id="radialCount" value="20" min="5" max="100">
+                <input type="number" id="radialCount" value="20" min="5" max="40">
             </div>
             <div id="radialSvgContainer" class="radial-svg-container"></div>
             <div class="radial-legend" id="radialLegend"></div>
@@ -1531,7 +1597,8 @@
                 title: `${currentWord || 'Word'} • ${pattern.name}`,
                 subtitle: `Pattern: ${pattern.cql}`,
                 centerLabel: currentWord || 'word',
-                items
+                items,
+                scoreLabel: 'logDice'
             });
         }
 
@@ -1553,15 +1620,17 @@
                 title: `${adj.word} • noun profile`,
                 subtitle: `Category: ${adj.category} • present in ${adj.present_in}/${adj.total_nouns}`,
                 centerLabel: adj.word,
-                items
+                items,
+                scoreLabel: 'logDice'
             });
         }
 
         // Store current plot data for re-rendering when item count changes
         let currentRadialPlot = { title: '', subtitle: '', centerLabel: '', items: [], mode: '' };
+        const RADIAL_MAX_ITEMS = 40;   // RadialPlot.MAX_ITEMS on the server
 
         async function renderRadialPlot() {
-            const { title, subtitle, centerLabel, items, mode } = currentRadialPlot;
+            const { title, subtitle, centerLabel, items, mode, scoreLabel, positiveLabel, negativeLabel } = currentRadialPlot;
             const modal = document.getElementById('radialModal');
             const container = document.getElementById('radialSvgContainer');
             const legend = document.getElementById('radialLegend');
@@ -1572,10 +1641,18 @@
             try {
                 const apiUrl = getApiUrl();
                 const countInput = document.getElementById('radialCount');
-                const maxItems = Math.max(5, Math.min(100, parseInt(countInput?.value || '20', 10)));
-                // Use smaller dimensions to fit dialog better
-                const payload = { center: centerLabel || '', width: 840, height: 560, items: items.slice(0, maxItems) };
+                const maxItems = Math.max(5, Math.min(RADIAL_MAX_ITEMS, parseInt(countInput?.value || '20', 10)));
+                // Strongest first, so that the slice keeps the items the plot would keep
+                const shown = [...items].sort((a, b) => Math.abs(b.score || 0) - Math.abs(a.score || 0)).slice(0, maxItems);
+                // The SVG carries its own title, subtitle and legend, so a downloaded file reads on its own
+                const by = scoreLabel || 'score';
+                const svgSubtitle = mode === 'signed' ? subtitle
+                    : shown.length < items.length ? `${shown.length} strongest of ${items.length} collocates by ${by}` : `${items.length} collocates by ${by}`;
+                const payload = { center: centerLabel || '', width: 840, height: 560, items: shown,
+                    title: title || '', subtitle: svgSubtitle || '', scoreLabel: scoreLabel || 'score' };
                 if (mode) payload.mode = mode;
+                if (positiveLabel) payload.positiveLabel = positiveLabel;
+                if (negativeLabel) payload.negativeLabel = negativeLabel;
                 const response = await fetch(`${apiUrl}/api/visual/radial`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1588,11 +1665,8 @@
                 // Insert server-rendered SVG
                 container.innerHTML = svgText;
 
-                // Simple legend - use plain text symbols instead of HTML entities
-                const maxScore = Math.max(1, ...items.map(i => Math.abs(i.score || 0)));
-                legend.innerHTML = mode === 'signed'
-                    ? `<span><span class="dot legend-dot-positive"></span> positive (A>B) &nbsp; <span><span class="dot legend-dot-negative"></span> negative (B>A)</span>`
-                    : `<span><span class="dot legend-dot-default"></span> max ${maxScore.toFixed(2)}</span>`;
+                // The legend is part of the SVG
+                legend.innerHTML = '';
 
             } catch (err) {
                 container.innerHTML = `<div class="error">Failed to render radial plot: ${err.message}</div>`;
@@ -1622,14 +1696,14 @@
             URL.revokeObjectURL(url);
         }
 
-        async function showRadialPlot({ title, subtitle, centerLabel, items, mode }) {
+        async function showRadialPlot({ title, subtitle, centerLabel, items, mode, scoreLabel, positiveLabel, negativeLabel }) {
             const modal = document.getElementById('radialModal');
 
             document.getElementById('radialTitle').textContent = title || 'Radial Plot';
             document.getElementById('radialSubtitle').textContent = subtitle || '';
 
             // Store plot data for re-rendering when item count changes
-            currentRadialPlot = { title, subtitle, centerLabel, items, mode };
+            currentRadialPlot = { title, subtitle, centerLabel, items, mode, scoreLabel, positiveLabel, negativeLabel };
 
             // Set up event listener for radialCount input changes
             const countInput = document.getElementById('radialCount');
@@ -1654,7 +1728,10 @@
                 subtitle: `Difference in logDice: ${nounA} − ${nounB}`,
                 centerLabel: `${nounA} − ${nounB}`,
                 items,
-                mode: 'signed'
+                mode: 'signed',
+                scoreLabel: 'logDice difference',
+                positiveLabel: `more with ${nounA}`,
+                negativeLabel: `more with ${nounB}`
             });
         }
 
@@ -1800,11 +1877,11 @@
         function switchTab(tabName) {
             currentTab = tabName;
             
-            // Update tab buttons
+            // Update tab buttons (by name, so that other buttons can switch tabs too)
             document.querySelectorAll('.tab').forEach(tab => {
-                tab.classList.remove('active');
+                tab.classList.toggle('active', tab.getAttribute('onclick') === `switchTab('${tabName}')`);
             });
-            event.target.classList.add('active');
+            if (tabName === 'terms' && !termsFramesLoaded) loadTermFrames();
             
             // Update tab content
             document.querySelectorAll('.tab-content').forEach(content => {
@@ -3012,7 +3089,6 @@
         // Active filters for dependency relations - populated dynamically from /api/relations/dep
         // Now uses relation ID as the key instead of deprel to support multiple relations with same deprel
         let activeDepFilters = {};
-        let currentDepRadialData = { relationId: '', lemma: '' };
 
         // Load dependency relations and populate filters dynamically
         async function loadDependencyRelations() {
@@ -3241,26 +3317,13 @@
         }
 
         function showDepRadial(relationId, lemma) {
-            // Store current radial data for re-rendering
-            currentDepRadialData = { relationId, lemma };
-
-            // Fetch dependency data and render radial plot
-            const apiUrl = getApiUrl();
-            const modal = document.getElementById('radialModal');
-            const title = document.getElementById('radialTitle');
-            const subtitle = document.getElementById('radialSubtitle');
             const svgContainer = document.getElementById('radialSvgContainer');
-            const radialCount = document.getElementById('radialCount');
-            const legend = document.getElementById('radialLegend');
-
-            // Show modal with loading state
-            title.textContent = 'Loading...';
-            subtitle.textContent = `Dependency relation: ${relationId}`;
+            document.getElementById('radialTitle').textContent = 'Loading...';
+            document.getElementById('radialSubtitle').textContent = `Dependency relation: ${relationId}`;
             svgContainer.innerHTML = '<div class="loading">Generating radial plot...</div>';
-            modal.classList.add('active');
+            document.getElementById('radialModal').classList.add('active');
 
-            // Fetch dependency sketch data
-            fetch(`${apiUrl}/api/sketch/${encodeURIComponent(lemma)}/dep/${relationId}`)
+            fetch(`${getApiUrl()}/api/sketch/${encodeURIComponent(lemma)}/dep/${relationId}`)
                 .then(res => res.json())
                 .then(data => {
                     const relationData = data.patterns?.[relationId] || data.relations?.[relationId] || data;
@@ -3269,66 +3332,19 @@
                         svgContainer.innerHTML = '<div class="empty-state-text">No data available for radial plot</div>';
                         return;
                     }
-
-                    // Prepare items for radial plot
-                    const count = Number.parseInt(radialCount.value, 10) || 20;
-                    const items = collocates.slice(0, count).map(c => ({
-                        word: c.lemma,
-                        score: c.logDice
-                    }));
-
-                    // Update title
-                    title.textContent = `"${lemma}" - ${relationId}`;
-                    subtitle.textContent = `${collocates.length} collocates by logDice score`;
-
-                    // Build legend with color coding
-                    const deprel = extractDeprelFromId(relationId);
-                    legend.innerHTML = `
-                        <span><span class="dot legend-dot-default"></span>Head: ${lemma}</span>
-                        <span><span class="dot legend-dot-seed"></span>Deprel: ${deprel}</span>
-                        <span><span class="dot legend-dot-core"></span>Dependents: ${items.length} shown</span>
-                    `;
-
-                    // Call radial plot API for dependency sketch
-                    renderDepRadialPlot(apiUrl, lemma, items);
+                    const relationName = relationData.name || `dependency: ${extractDeprelFromId(relationId)}`;
+                    showRadialPlot({
+                        title: `${lemma} • ${relationName}`,
+                        subtitle: `${collocates.length} collocates by logDice`,
+                        centerLabel: lemma,
+                        items: collocates.map(c => ({ label: c.lemma, score: c.logDice || 0 })),
+                        scoreLabel: 'logDice'
+                    });
                 })
                 .catch(err => {
-                    svgContainer.innerHTML = `<div class="error">Failed to fetch data: ${err.message}</div>`;
+                    svgContainer.innerHTML = `<div class="error">Failed to fetch data: ${escapeHtml(err.message)}</div>`;
                 });
         }
-
-        function renderDepRadialPlot(apiUrl, lemma, items) {
-            const svgContainer = document.getElementById('radialSvgContainer');
-
-            const radialBody = JSON.stringify({
-                center: lemma,
-                width: 840,
-                height: 560,
-                items: items,
-                mode: 'signed'
-            });
-
-            fetch(`${apiUrl}/api/visual/radial`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: radialBody
-            })
-            .then(res => res.text())
-            .then(svg => {
-                document.getElementById('radialSvgContainer').innerHTML = svg;
-            })
-            .catch(err => {
-                svgContainer.innerHTML = `<div class="error">Failed to render radial: ${err.message}</div>`;
-            });
-        }
-
-        // Re-render radial when count changes
-        document.getElementById('radialCount')?.addEventListener('change', function() {
-            // Trigger re-render by calling showDepRadial again if modal is open
-            if (document.getElementById('radialModal').classList.contains('active') && currentDepRadialData.relationId) {
-                showDepRadial(currentDepRadialData.relationId, currentDepRadialData.lemma);
-            }
-        });
 
         // Enter key for dependency sketch search
         document.getElementById('depWordInput').addEventListener('keypress', function(e) {
@@ -3342,6 +3358,220 @@
                 if (modal && modal.classList.contains('active')) closeRadial(e);
             }
         });
+
+        // ---------------------------------------------------------------
+        // Terms tab: /api/terms and /api/terms/frames
+        // ---------------------------------------------------------------
+        let termsData = [];          // candidates in server rank order, each with .rank
+        let termsSortKey = 'rank';
+        let termsSortAsc = true;
+        let termsOpen = new Set();   // terms whose detail row is expanded
+        let termsAbort = null;
+        let termsTimer = null;
+        let termsFramesLoaded = false;
+
+        async function loadTermFrames() {
+            const box = document.getElementById('termsFrames');
+            try {
+                const response = await fetch(`${getApiUrl()}/api/terms/frames`);
+                if (response.status === 404) {
+                    box.innerHTML = '<div class="error">Term extraction is off on this server. ' +
+                        'It is enabled when the index directory contains <code>articles.tsv</code> ' +
+                        '(or the server is started with <code>--articles</code>).</div>';
+                    document.getElementById('termsRunBtn').disabled = true;
+                    return;
+                }
+                const data = await response.json();
+                if (!Array.isArray(data.frames)) {
+                    box.innerHTML = '<div class="error">The server at ' + escapeHtml(getApiUrl()) + ' predates the Terms tab ' +
+                        '(no <code>/api/terms/frames</code>). Restart it with the current build.</div>';
+                    return;
+                }
+                box.innerHTML = '<strong style="margin-right:6px">Frames:</strong>' + data.frames.map(f =>
+                    `<label title="${escapeHtml(f.description)}"><input type="checkbox" class="terms-frame" value="${escapeHtml(f.name)}" checked> ${escapeHtml(f.name)} <span class="term-chip">${escapeHtml(f.rowHint)}</span></label>`
+                ).join('');
+                document.getElementById('termsRunBtn').disabled = false;
+                termsFramesLoaded = true;
+            } catch (e) {
+                box.innerHTML = `<div class="error">Could not load frames from ${escapeHtml(getApiUrl())}: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        function termsQueryString() {
+            const params = new URLSearchParams();
+            const all = [...document.querySelectorAll('.terms-frame')];
+            const checked = all.filter(c => c.checked).map(c => c.value);
+            if (checked.length === 0) throw new Error('Select at least one frame.');
+            if (checked.length < all.length) params.set('frames', checked.join(','));
+            const stratum = document.getElementById('termsStratum').value;
+            if (stratum) params.set('stratum', stratum);
+            params.set('minDocs', document.getElementById('termsMinDocs').value || '3');
+            params.set('top', document.getElementById('termsTop').value || '200');
+            params.set('group', document.getElementById('termsGroup').value);
+            if (document.getElementById('termsBackmatter').checked) params.set('includeBackmatter', 'true');
+            return params.toString();
+        }
+
+        async function runTerms() {
+            const resultsDiv = document.getElementById('termsResults');
+            const status = document.getElementById('termsStatus');
+            const btn = document.getElementById('termsRunBtn');
+            if (termsAbort) {                       // second click cancels the running request
+                termsAbort.abort();
+                return;
+            }
+            let query;
+            try {
+                if (!termsFramesLoaded) await loadTermFrames();
+                query = termsQueryString();
+            } catch (e) {
+                status.textContent = e.message;
+                return;
+            }
+            termsAbort = new AbortController();
+            btn.textContent = 'Cancel';
+            const started = Date.now();
+            resultsDiv.innerHTML = '<div class="loading">Extracting terms… <span id="termsElapsed">0</span> s</div>';
+            termsTimer = setInterval(() => {
+                const el = document.getElementById('termsElapsed');
+                if (el) el.textContent = Math.round((Date.now() - started) / 1000);
+            }, 1000);
+            try {
+                const response = await fetch(`${getApiUrl()}/api/terms?${query}`, { signal: termsAbort.signal });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || data.message || `API returned ${response.status}`);
+                termsData = data.terms.map((t, i) => ({ ...t, rank: i + 1 }));
+                termsSortKey = 'rank';
+                termsSortAsc = true;
+                termsOpen = new Set();
+                status.textContent = `${termsData.length} terms from ${data.hits.toLocaleString()} frame hits ` +
+                    `(${(data.millis / 1000).toFixed(1)} s on the server)`;
+                renderTerms();
+                document.getElementById('termsExportBar').classList.toggle('hidden', termsData.length === 0);
+            } catch (e) {
+                resultsDiv.innerHTML = e.name === 'AbortError'
+                    ? '<div class="terms-status">Cancelled. The server finishes the request and caches it, so running it again later is fast.</div>'
+                    : `<div class="error"><strong>Term extraction failed</strong><br>${escapeHtml(e.message)}</div>`;
+            } finally {
+                clearInterval(termsTimer);
+                termsAbort = null;
+                btn.textContent = 'Extract terms';
+            }
+        }
+
+        const TERMS_COLUMNS = [
+            { key: 'rank', label: '#' },
+            { key: 'term', label: 'Term', text: true },
+            { key: 'length', label: 'Words' },
+            { key: 'frequency', label: 'Freq.' },
+            { key: 'documents', label: 'Docs' },
+            { key: 'cValue', label: 'C-value' },
+            { key: 'dispersion', label: 'Dispersion' },
+            { key: 'frames', label: 'Frames', text: true, sortable: false },
+        ];
+
+        function sortTerms(key) {
+            if (termsSortKey === key) termsSortAsc = !termsSortAsc;
+            else { termsSortKey = key; termsSortAsc = key === 'rank' || key === 'term'; }
+            renderTerms();
+        }
+
+        function visibleTerms() {
+            const needle = document.getElementById('termsFilter').value.trim().toLowerCase();
+            const rows = needle ? termsData.filter(t => t.term.toLowerCase().includes(needle)) : [...termsData];
+            const dir = termsSortAsc ? 1 : -1;
+            rows.sort((a, b) => {
+                const x = a[termsSortKey], y = b[termsSortKey];
+                return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir;
+            });
+            return rows;
+        }
+
+        function topEntries(counts, n) {
+            return Object.entries(counts || {}).sort((a, b) => b[1] - a[1]).slice(0, n);
+        }
+
+        function highlightTerm(sentence, term) {
+            const words = term.split(/\s+/).map(escapeRegExp);
+            words[words.length - 1] += '\\w*';      // the head is a lemma: models, analyses …
+            const re = new RegExp('\\b(' + words.join('[\\s-]+') + ')', 'gi');
+            return escapeHtml(sentence).replace(re, '<mark>$1</mark>');
+        }
+
+        function renderTerms() {
+            const resultsDiv = document.getElementById('termsResults');
+            if (!termsData.length) { resultsDiv.innerHTML = '<div class="terms-status">No terms.</div>'; return; }
+            const rows = visibleTerms();
+            const head = TERMS_COLUMNS.map(c => {
+                const sorted = c.key === termsSortKey;
+                const attrs = c.sortable === false ? '' : ` onclick="sortTerms('${c.key}')"`;
+                return `<th class="${c.text ? 'text' : ''}${sorted ? ' sorted' : ''}" data-dir="${termsSortAsc ? '▲' : '▼'}"${attrs}>${c.label}</th>`;
+            }).join('');
+            const body = rows.map(t => {
+                const frames = topEntries(t.frames, 6).map(([f, n]) => `<span class="term-chip">${escapeHtml(f)} ${n}</span>`).join('');
+                let html = `<tr class="term-row" onclick="toggleTerm('${escapeHtml(escapeJs(t.term))}')">
+                    <td>${t.rank}</td><td class="text"><strong>${escapeHtml(t.term)}</strong></td>
+                    <td>${t.length}</td><td>${t.frequency}</td><td>${t.documents}</td>
+                    <td>${t.cValue.toFixed(2)}</td><td>${t.dispersion.toFixed(3)}</td><td class="text">${frames}</td></tr>`;
+                if (termsOpen.has(t.term)) html += termDetailRow(t);
+                return html;
+            }).join('');
+            resultsDiv.innerHTML = `<table class="terms-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+        }
+
+        function termDetailRow(t) {
+            const examples = (t.examples || []).map(e =>
+                `<div class="term-example"><span class="doc">${escapeHtml(e.document)}</span>${highlightTerm(e.text, t.term)}</div>`
+            ).join('') || '<div class="terms-status">No examples.</div>';
+            const groups = topEntries(t.groups, 12).map(([g, n]) => `${escapeHtml(g || '—')}: ${n}`).join(' · ');
+            const head = t.term.split(/\s+/).pop();
+            return `<tr class="term-detail"><td colspan="${TERMS_COLUMNS.length}">
+                <div class="term-actions">
+                    <button type="button" onclick="termToSketch('${escapeHtml(escapeJs(head))}')">Word sketch of “${escapeHtml(head)}”</button>
+                    <button type="button" onclick="termToBcql('${escapeHtml(escapeJs(t.term))}')">Concordance (BCQL)</button>
+                </div>
+                ${examples}
+                <div class="term-groups"><strong>${escapeHtml(document.getElementById('termsGroup').value)}:</strong> ${groups}</div>
+            </td></tr>`;
+        }
+
+        function toggleTerm(term) {
+            if (termsOpen.has(term)) termsOpen.delete(term); else termsOpen.add(term);
+            renderTerms();
+        }
+
+        function termToSketch(head) {
+            document.getElementById('wordInput').value = head;
+            switchTab('sketch');
+            search();
+        }
+
+        function termToBcql(term) {
+            const words = term.split(/\s+/);
+            const quote = w => w.replace(/[.*+?^${}()|[\]\\"]/g, '\\$&');   // regex and string metacharacters
+            const tokens = words.map((w, i) => i === words.length - 1
+                ? `[lemma="${quote(w)}"]` : `[word="${quote(w)}"]`);
+            document.getElementById('bcqlInput').value = tokens.join(' ');
+            switchTab('bcql');
+            runBcqlQuery();
+        }
+
+        function exportTermsCsv() {
+            const groupField = document.getElementById('termsGroup').value;
+            const cell = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+            const lines = [['rank', 'term', 'length', 'frequency', 'documents', 'c_value', 'dispersion', 'frames', groupField].join(',')];
+            for (const t of visibleTerms()) {
+                lines.push([t.rank, t.term, t.length, t.frequency, t.documents, t.cValue.toFixed(4), t.dispersion.toFixed(4),
+                    topEntries(t.frames, 99).map(([k, n]) => `${k}:${n}`).join(' '),
+                    topEntries(t.groups, 999).map(([k, n]) => `${k}:${n}`).join('; ')].map(cell).join(','));
+            }
+            const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'terms.csv';
+            a.click();
+            URL.revokeObjectURL(a.href);
+        }
     </script>
 </body>
 </html>

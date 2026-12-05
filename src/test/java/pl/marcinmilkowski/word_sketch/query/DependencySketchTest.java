@@ -34,7 +34,7 @@ public class DependencySketchTest {
 
         try (BlackLabQueryExecutor executor = new BlackLabQueryExecutor(INDEX_PATH)) {
             List<WordSketchResult> results = executor.executeDependencyPattern(
-                "theory", "nsubj", 0.0, 20, null
+                "theory", "nsubj", 0.0, 20
             );
 
             assertNotNull(results, "Results list must not be null");
@@ -53,7 +53,7 @@ public class DependencySketchTest {
 
         try (BlackLabQueryExecutor executor = new BlackLabQueryExecutor(INDEX_PATH)) {
             List<WordSketchResult> results = executor.executeDependencyPattern(
-                "theory", "amod", 0.0, 20, null
+                "theory", "amod", 0.0, 20
             );
 
             assertNotNull(results, "Results list must not be null");
@@ -72,30 +72,11 @@ public class DependencySketchTest {
 
         try (BlackLabQueryExecutor executor = new BlackLabQueryExecutor(INDEX_PATH)) {
             List<WordSketchResult> results = executor.executeDependencyPattern(
-                "explain", "obj", 0.0, 20, null
+                "explain", "obj", 0.0, 20
             );
 
             assertNotNull(results, "Results list must not be null");
             assertFalse(results.isEmpty(), "Expected at least one obj collocate for high-frequency lemma 'explain'");
-            for (WordSketchResult r : results) {
-                assertNotNull(r.lemma(), "Each result must have a non-null lemma");
-                assertTrue(r.frequency() > 0, "Each result must have frequency > 0, got: " + r.frequency());
-            }
-        }
-    }
-
-    @Test
-    public void testDependencyWithPosConstraint() throws Exception {
-        File indexDir = INDEX_PATH != null ? new File(INDEX_PATH) : null;
-        Assumptions.assumeTrue(indexDir != null && indexDir.exists(), "Skipping: index not found at " + INDEX_PATH);
-
-        try (BlackLabQueryExecutor executor = new BlackLabQueryExecutor(INDEX_PATH)) {
-            List<WordSketchResult> results = executor.executeDependencyPattern(
-                "theory", "nsubj", 0.0, 20, "NN.*"
-            );
-
-            assertNotNull(results, "Results list must not be null");
-            assertFalse(results.isEmpty(), "Expected at least one nsubj+NN.* collocate for 'theory'");
             for (WordSketchResult r : results) {
                 assertNotNull(r.lemma(), "Each result must have a non-null lemma");
                 assertTrue(r.frequency() > 0, "Each result must have frequency > 0, got: " + r.frequency());
@@ -110,7 +91,7 @@ public class DependencySketchTest {
 
         try (BlackLabQueryExecutor executor = new BlackLabQueryExecutor(INDEX_PATH)) {
             List<WordSketchResult> results = executor.executeDependencyPattern(
-                "", "nsubj", 0.0, 20, null
+                "", "nsubj", 0.0, 20
             );
 
             assertTrue(results.isEmpty(), "Empty lemma should return empty results");
@@ -124,7 +105,7 @@ public class DependencySketchTest {
 
         try (BlackLabQueryExecutor executor = new BlackLabQueryExecutor(INDEX_PATH)) {
             List<WordSketchResult> results = executor.executeDependencyPattern(
-                "theory", null, 0.0, 20, null
+                "theory", null, 0.0, 20
             );
 
             assertTrue(results.isEmpty(), "Null deprel should return empty results");

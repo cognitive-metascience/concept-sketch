@@ -74,7 +74,7 @@ class BlackLabIntegrationTest {
 
         Map<String, Long> jointFreqMap = new HashMap<>();
         for (String xml : matchXmls) {
-            String collocate = CollocateQueryHelper.extractCollocateLemma(xml, -1);
+            String collocate = BlackLabSnippetParser.extractLastLemma(xml);
             if (collocate != null) {
                 jointFreqMap.merge(collocate.toLowerCase(), 1L, Long::sum);
             }
@@ -167,32 +167,22 @@ class BlackLabIntegrationTest {
     }
 
     @Test
-    @DisplayName("extractCollocateLemma falls back to last lemma when no labeled position")
-    void pipeline_extractCollocateLemma_fallsBackToLastLemma() {
+    @DisplayName("extractLastLemma returns the last lemma in the match XML")
+    void pipeline_extractLastLemma_returnsLastLemma() {
         String matchXml = "<w lemma=\"house\" xpos=\"NN\"/><w lemma=\"important\" xpos=\"JJ\"/>";
-        String collocate = CollocateQueryHelper.extractCollocateLemma(matchXml, -1);
+        String collocate = BlackLabSnippetParser.extractLastLemma(matchXml);
         assertEquals("important", collocate,
-                "Should extract last lemma (adjective) from match XML when no position is given");
+                "Should extract the last lemma (adjective) from the match XML");
     }
 
     @Test
-    @DisplayName("extractCollocateLemma uses labeled position when provided")
-    void pipeline_extractCollocateLemma_usesLabeledPosition() {
-        String matchXml = "<w lemma=\"house\" xpos=\"NN\"/><w lemma=\"big\" xpos=\"JJ\"/>";
-        assertEquals("house", CollocateQueryHelper.extractCollocateLemma(matchXml, 1),
-                "Position 1 should return first token lemma");
-        assertEquals("big", CollocateQueryHelper.extractCollocateLemma(matchXml, 2),
-                "Position 2 should return second token lemma");
-    }
-
-    @Test
-    @DisplayName("snippet → collocate extraction pipeline handles null and empty XML gracefully")
-    void pipeline_extractCollocateLemma_nullAndEmptyInputReturnNull() {
-        assertNull(CollocateQueryHelper.extractCollocateLemma(null, -1),
+    @DisplayName("extractLastLemma returns null for null, empty, and lemma-less XML")
+    void pipeline_extractLastLemma_nullAndEmptyInputReturnNull() {
+        assertNull(BlackLabSnippetParser.extractLastLemma(null),
                 "null XML must return null");
-        assertNull(CollocateQueryHelper.extractCollocateLemma("", -1),
+        assertNull(BlackLabSnippetParser.extractLastLemma(""),
                 "empty XML must return null");
-        assertNull(CollocateQueryHelper.extractCollocateLemma("<w xpos=\"NN\"/>", -1),
+        assertNull(BlackLabSnippetParser.extractLastLemma("<w xpos=\"NN\"/>"),
                 "XML with no lemma attribute must return null");
     }
 }
